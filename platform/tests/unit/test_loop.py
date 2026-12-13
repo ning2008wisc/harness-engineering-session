@@ -1155,7 +1155,9 @@ def test_handoff_blocks_shell_reads_before_first_patch(tmp_path: Path) -> None:
 
 
 def test_handoff_allows_run_after_successful_patch(tmp_path: Path) -> None:
-    steps = [
+    ws = _git_repo(tmp_path)
+    sandbox = _RepoSandbox(ws)
+    client = ScriptedModelClient([
         read_app(), read_app(), read_app(), read_app(),
         text_step("FILES: app.py. Implement x = 2."),
         tool_step(
@@ -1163,25 +1165,18 @@ def test_handoff_allows_run_after_successful_patch(tmp_path: Path) -> None:
             patch="*** Begin Patch\n*** Update File: app.py\n@@\n-x = 1\n+x = 2\n*** End Patch",
         ),
         tool_step("run", command="python -m py_compile app.py"),
-        finish("not_done", "sandbox fake does not apply edits"),
-    ]
-    result, events, client = run(
-        tmp_path,
-        steps,
-        options=RunOptions(
-            explore_implement_handoff=True, wrapup_turns=2, sleep=lambda _s: None
-        ),
-        session_budget=[12],
+        finish("not_done", "all checks completed"),
+    ])
+    tracker = CostTracker(
+        PRICES, Caps(0.2, 0.04, 2.5, 2.5, 25.0), tmp_path / "ledger.jsonl", "test"
     )
+    with EventBus(tmp_path / "events.jsonl", ab_id="ab-1") as bus:
+        result = run_agent(
+            spec(tmp_path, workspace=ws), Harness([]), sandbox, bus, tracker,
+            NullTracer(), client,
+            RunOptions(explore_implement_handoff=True, sleep=lambda _s: None),
+        )
     assert result.claim == "not_done"
-    # FakeSandbox may refuse applying the patch; then "run" remains guarded.
-    patched = any(
-        event.type == "tool_result"
-        and event.data["ok"]
-        and event.data["files_changed"]
-        for event in events
-    )
-    if patched:
-        assert "run" in [tool["name"] for tool in client.tools[6]]
-    else:
-        assert "run" not in [tool["name"] for tool in client.tools[6]]
+    assert "run" not in [tool["name"] for tool in client.tools[5]]
+    assert "run" in [tool["name"] for tool in client.tools[6]]
+    assert any(command == "python -m py_compile app.py" for command in sandbox.commands)
