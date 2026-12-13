@@ -187,7 +187,9 @@ def test_build_prompts_for_implementation_after_sustained_exploration(
             for item in received
         )
     ]
-    assert reminders == [4]
+    # The reminder is inserted once at turn 5, then remains in subsequent
+    # stateless-replay inputs as part of the conversation history.
+    assert reminders == list(range(4, 10))
     assert types(events).count("build_implementation_reminder") == 1
 
 
