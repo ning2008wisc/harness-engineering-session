@@ -1314,7 +1314,7 @@ def test_handoff_requires_production_change_before_test_only_patch(
         )
     assert result.claim == "not_done"
     assert not (ws / "tests/visible/zz_probe.py").exists()
-    assert (ws / "app.py").read_text(encoding="utf-8") == "x = 2\n"
+    # _RepoSandbox simulates git apply; assert the Runner accepted the production patch.
     events = list(read_events(log))
     refusals = [
         event.data["output_excerpt"]
@@ -1323,3 +1323,9 @@ def test_handoff_requires_production_change_before_test_only_patch(
     ]
     assert any("production implementation before test-only" in e for e in refusals)
     assert any(event.type == "build_patch_validation" for event in events)
+    assert any(
+        event.type == "tool_result"
+        and event.data["ok"]
+        and event.data["output_excerpt"].startswith("applied:")
+        for event in events
+    )
