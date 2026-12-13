@@ -65,13 +65,42 @@ def test_seven_tools_in_fixed_order() -> None:
     assert [t["name"] for t in TOOL_SCHEMAS] == list(TOOL_NAMES)
 
 
-def test_every_schema_is_strict_with_all_properties_required() -> None:
+def test_non_strict_tool_schemas_require_only_actual_inputs() -> None:
+    expected = {
+        "list_dir": set(),
+        "read_file": {"path"},
+        "search": {"pattern"},
+        "apply_patch": {"patch"},
+        "run": {"command"},
+        "run_visible_tests": set(),
+        "finish": {"claim", "summary"},
+    }
     for tool in TOOL_SCHEMAS:
         params = tool["parameters"]
         assert tool["type"] == "function"
-        assert tool["strict"] is True
+        assert tool["strict"] is False
         assert params["additionalProperties"] is False
-        assert set(params["required"]) == set(params["properties"])
+        assert set(params["required"]) == expected[tool["name"]]
+        assert set(params["required"]) <= set(params["properties"])
+
+
+def test_read_file_can_omit_start_line_without_weakening_validation(repo: Path) -> None:
+    from shipharness.runner.tools import ReadFileArgs
+
+    read_file = next(tool for tool in TOOL_SCHEMAS if tool["name"] == "read_file")
+    assert "start_line" not in read_file["parameters"]["required"]
+    assert "max_lines" not in read_file["parameters"]["required"]
+    args = ReadFileArgs.model_validate({"path": "app/main.py", "max_lines": 400})
+    assert args.start_line is None
+    result = box(repo).execute(call("read_file", path="app/main.py", max_lines=400))
+    assert result.ok
+    assert result.output.startswith("[lines 1-2 of 2]")
+
+
+def test_missing_required_read_file_path_still_fails(repo: Path) -> None:
+    result = box(repo).execute(call("read_file", max_lines=400))
+    assert not result.ok
+    assert "invalid arguments" in result.output
 
 
 def test_schema_json_is_byte_stable() -> None:

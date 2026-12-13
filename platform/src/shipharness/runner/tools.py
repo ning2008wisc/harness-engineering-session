@@ -65,7 +65,24 @@ def iter_workspace_files(root: Path) -> Iterator[Path]:
                 yield path
 
 
+# Non-strict tool schemas allow models to omit fields with defaults.
+# Keep the execution-side Pydantic validation and sandbox/guard checks unchanged.
+# Groq can reject a generated tool call with HTTP 400 *before* our ToolBox sees it
+# when a nullable-but-defaulted field is placed in "required" (e.g. start_line).
+_REQUIRED_TOOL_ARGS: dict[str, tuple[str, ...]] = {
+    "list_dir": (),
+    "read_file": ("path",),
+    "search": ("pattern",),
+    "apply_patch": ("patch",),
+    "run": ("command",),
+    "run_visible_tests": (),
+    "finish": ("claim", "summary"),
+}
+
+
 def _fn(name: str, description: str, properties: dict[str, Any]) -> dict[str, Any]:
+    required = _REQUIRED_TOOL_ARGS[name]
+    assert set(required) <= set(properties)
     return {
         "type": "function",
         "name": name,
@@ -73,10 +90,10 @@ def _fn(name: str, description: str, properties: dict[str, Any]) -> dict[str, An
         "parameters": {
             "type": "object",
             "properties": properties,
-            "required": list(properties),
+            "required": list(required),
             "additionalProperties": False,
         },
-        "strict": True,
+        "strict": False,
     }
 
 
