@@ -993,7 +993,7 @@ def test_optional_explore_implement_handoff_uses_fresh_transcript(tmp_path: Path
     assert result.turns_total == 7
     assert client.tools[4] == []
     assert [tool["name"] for tool in client.tools[5]] == [
-        "read_file", "apply_patch", "run", "run_visible_tests", "finish"
+        "read_file", "apply_patch", "finish"
     ]
     assert any("Explore plan:" in str(item.get("content")) for item in client.inputs[5])
     assert len(client.inputs[5]) < len(client.inputs[4])
@@ -1151,7 +1151,7 @@ def test_handoff_blocks_shell_reads_before_first_patch(tmp_path: Path) -> None:
         for event in events
         if event.type == "tool_result" and not event.data["ok"]
     ]
-    assert any("shell commands and tests are unavailable" in text for text in refusals)
+    assert any("No shell commands in the Implement handoff" in text for text in refusals)
 
 
 def test_handoff_blocks_shell_even_after_successful_patch(tmp_path: Path) -> None:
