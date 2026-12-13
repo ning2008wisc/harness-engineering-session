@@ -205,6 +205,45 @@ def test_context_compaction_keeps_call_result_pairs_and_task(tmp_path: Path) -> 
     assert original > estimate_input_tokens(items, TOOL_SCHEMAS)
 
 
+def test_compact_two_oversized_exchanges_does_not_stop_at_two() -> None:
+    from shipharness.runner.loop import compact_model_context, estimate_input_tokens
+
+    tools = [{"name": "read_file", "parameters": {"type": "object"}}]
+    items = [
+        {"role": "developer", "content": "rules"},
+        {"role": "user", "content": "ticket"},
+    ]
+    for i in range(2):
+        items.extend([
+            {"type": "function_call", "name": "read_file", "call_id": f"c{i}",
+             "arguments": '{"path":"f.py"}'},
+            {"type": "function_call_output", "call_id": f"c{i}", "output": "X" * 12000},
+        ])
+    assert compact_model_context(items, tools, max_input_tokens=900)
+    assert estimate_input_tokens(items, tools) <= 900
+    assert items[:2] == [
+        {"role": "developer", "content": "rules"},
+        {"role": "user", "content": "ticket"},
+    ]
+    calls = [x["call_id"] for x in items if x.get("type") == "function_call"]
+    outputs = [x["call_id"] for x in items if x.get("type") == "function_call_output"]
+    assert calls == outputs
+
+
+def test_compaction_cannot_cut_required_initial_instructions() -> None:
+    from shipharness.runner.loop import compact_model_context, estimate_input_tokens
+
+    tools = []
+    items = [
+        {"role": "developer", "content": "policy" * 500},
+        {"role": "user", "content": "ticket"},
+    ]
+    before = json.dumps(items)
+    assert not compact_model_context(items, tools, max_input_tokens=100)
+    assert estimate_input_tokens(items, tools) > 100
+    assert json.dumps(items) == before
+
+
 def test_context_compaction_is_noop_under_budget() -> None:
     from shipharness.runner.loop import compact_model_context
     from shipharness.runner.tools import TOOL_SCHEMAS
