@@ -1581,3 +1581,71 @@ def test_handoff_verified_vertical_slice_requests_finish_checkpoint(
     assert "finish" in last_tools
     assert "read_file" in last_tools
     assert "apply_patch" not in last_tools
+
+
+
+def test_handoff_recovers_syntax_rollback_and_replace_all_format(
+    tmp_path: Path,
+) -> None:
+    """Rejected syntax and unsupported directives must lead to a real patch."""
+    ws = _git_repo(tmp_path)
+    malformed = (
+        "*** Begin Patch\n*** Update File: app/main.py\n"
+        "@@\n-x = 1\n+  x = 2\n*** End Patch"
+    )
+    unsupported = (
+        "*** Begin Patch\n*** Update File: app/main.py\n"
+        "*** Replace All\n-x = 1\n+x = 2\n*** End Patch"
+    )
+    corrected = (
+        "*** Begin Patch\n*** Update File: app/main.py\n"
+        "@@\n-x = 1\n+x = 2\n*** End Patch"
+    )
+    client = ScriptedModelClient([
+        read_app(), read_app(), read_app(), read_app(),
+        text_step("FILES: app/main.py; update x = 1 to x = 2."),
+        tool_step("apply_patch", patch=malformed),
+        tool_step("apply_patch", patch=unsupported),
+        tool_step("apply_patch", patch=corrected),
+        finish("done", "Repaired syntax and implemented the change."),
+    ])
+    tracker = CostTracker(
+        PRICES, Caps(0.2, 0.04, 2.5, 2.5, 25.0), tmp_path / "ledger.jsonl", "test"
+    )
+    log = tmp_path / "events.jsonl"
+    with EventBus(log, ab_id="ab-1") as bus:
+        result = run_agent(
+            spec(tmp_path, workspace=ws, session_budget=[20]),
+            Harness([]),
+            _PatchApplyingSandbox(ws),
+            bus,
+            tracker,
+            NullTracer(),
+            client,
+            RunOptions(explore_implement_handoff=True, sleep=lambda _s: None),
+        )
+    assert result.status == "completed", result.error
+    assert result.claim == "done", (result.claim_summary, result.error)
+    assert (ws / "app/main.py").read_text(encoding="utf-8") == "x = 2\n"
+    syntax_prompt = str(client.inputs[6])
+    assert "SYNTAX REPAIR" in syntax_prompt
+    assert "CURRENT workspace source" in syntax_prompt
+    assert "x = 1" in syntax_prompt
+    format_prompt = str(client.inputs[7])
+    assert "PATCH FORMAT ERROR" in format_prompt
+    assert "*** Replace All is unsupported" in format_prompt
+    assert "*** Update File:" in format_prompt
+    assert "CURRENT workspace source" in format_prompt
+    rejected = [
+        event.data["output_excerpt"]
+        for event in read_events(log)
+        if event.type == "tool_result" and not event.data["ok"]
+    ]
+    assert any("SYNTAX PRECHECK REJECTED" in out for out in rejected)
+    assert any("*** Replace All" in out for out in rejected)
+    validations = [
+        event for event in read_events(log)
+        if event.type == "build_patch_validation"
+    ]
+    assert len(validations) == 1
+    assert validations[0].data["passed"] is True
