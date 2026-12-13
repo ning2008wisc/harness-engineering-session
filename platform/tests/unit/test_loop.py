@@ -1280,3 +1280,52 @@ def test_handoff_rejected_patches_end_before_wasting_all_turns(tmp_path: Path) -
         event.type == "tool_call" and event.data["name"] == "apply_patch"
         for event in events
     ) == 4
+
+
+def test_handoff_requires_production_change_before_test_only_patch(
+    tmp_path: Path,
+) -> None:
+    ws = _git_repo(tmp_path)
+    client = ScriptedModelClient([
+        read_app(), read_app(), read_app(), read_app(),
+        text_step("Implement app.py, then add a test."),
+        tool_step(
+            "apply_patch",
+            patch=(
+                "*** Begin Patch\n*** Add File: tests/visible/zz_probe.py\n"
+                "+placeholder\n*** End Patch"
+            ),
+        ),
+        tool_step(
+            "apply_patch",
+            patch="*** Begin Patch\n*** Update File: app.py\n@@\n-x = 1\n+x = 2\n*** End Patch",
+        ),
+        finish("not_done", "test only"),
+    ])
+    tracker = CostTracker(
+        PRICES, Caps(0.2, 0.04, 2.5, 2.5, 25.0), tmp_path / "ledger.jsonl", "test"
+    )
+    log = tmp_path / "events.jsonl"
+    with EventBus(log, ab_id="ab-1") as bus:
+        result = run_agent(
+            spec(tmp_path, workspace=ws), Harness([]), _RepoSandbox(ws), bus, tracker,
+            NullTracer(), client,
+            RunOptions(explore_implement_handoff=True, sleep=lambda _s: None),
+        )
+    assert result.claim == "not_done"
+    assert not (ws / "tests/visible/zz_probe.py").exists()
+    # _RepoSandbox simulates git apply; assert the Runner accepted the production patch.
+    events = list(read_events(log))
+    refusals = [
+        event.data["output_excerpt"]
+        for event in events
+        if event.type == "tool_result" and not event.data["ok"]
+    ]
+    assert any("production implementation before test-only" in e for e in refusals)
+    assert any(event.type == "build_patch_validation" for event in events)
+    assert any(
+        event.type == "tool_result"
+        and event.data["ok"]
+        and event.data["output_excerpt"].startswith("applied:")
+        for event in events
+    )

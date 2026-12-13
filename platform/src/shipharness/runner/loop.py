@@ -505,6 +505,7 @@ class _Run:
         handoff_complete = False
         handoff_active = False
         patch_applied = False
+        production_patch_applied = False
         post_handoff_reads = [6]
         failed_validations = 0
         rejected_patches = 0
@@ -679,6 +680,9 @@ class _Run:
                     exploration_quota=post_handoff_reads if handoff_active else None,
                     block_prepatch_run=handoff_active and not patch_applied,
                     block_handoff_shell=handoff_active,
+                    require_production_first=(
+                        handoff_active and not production_patch_applied
+                    ),
                     require_validation=handoff_active and not validated_patch,
                 )
                 if end is not None:
@@ -722,6 +726,13 @@ class _Run:
                     if patches:
                         rejected_patches = 0
                         patch_applied = True
+                        if any(
+                            path != "tests"
+                            and not path.startswith("tests/")
+                            for patch in patches
+                            for path in patch_paths(str(patch.arguments.get("patch", "")))[0]
+                        ):
+                            production_patch_applied = True
                         passed, detail = self.validate_build_patch(items, patches, index, turns)
                         self.emit(
                             "build_patch_validation",
@@ -833,6 +844,7 @@ class _Run:
         exploration_quota: list[int] | None = None,
         block_prepatch_run: bool = False,
         block_handoff_shell: bool = False,
+        require_production_first: bool = False,
         require_validation: bool = False,
     ) -> str | None:
         end: str | None = None
@@ -852,6 +864,21 @@ class _Run:
                 result = ToolResult(call_id=call_id, ok=False, output=refusal)
             elif call is None:
                 result = ToolResult(call_id=call_id, ok=False, output=problem)
+            elif (
+                require_production_first
+                and call.name == "apply_patch"
+                and (paths := patch_paths(str(call.arguments.get("patch", "")))[0])
+                and all(path.startswith("tests/") for path in paths)
+            ):
+                result = ToolResult(
+                    call_id=call_id,
+                    ok=False,
+                    output=(
+                        "Build requires a real production implementation before test-only "
+                        "patches. Apply changes to the API, service, or repository code "
+                        "first; then add or update tests. Do not create probe tests."
+                    ),
+                )
             elif block_handoff_shell and call.name == "run":
                 result = ToolResult(
                     call_id=call_id,

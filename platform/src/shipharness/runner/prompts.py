@@ -72,6 +72,8 @@ BUILD_HANDOFF_IMPLEMENT = (
     "discovery. If a critical fact is missing, read only that specific file (six reads maximum). "
     "Call apply_patch as a tool, not as prose. Provide a non-empty patch that changes "
     "real source lines; do not send no-op patches or unrelated edits to database models. "
+    "Build production code first (API, service and repository), then add tests; "
+    "never create placeholder or probe test files to discover file existence. "
     "For existing files use *** Update File:, not *** Add File:. Never use both for one path. "
     "The shell tool 'run' is unavailable throughout Implement and Repair; "
     "do not use cat/sed/tail substitutes for read_file. "
