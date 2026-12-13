@@ -71,8 +71,7 @@ class OpenAIModelClient:
             parallel_tool_calls=False,
             reasoning={"effort": effort},
             max_output_tokens=max_output_tokens,
-            store=False,
-            service_tier=service_tier,
+            # Groq Responses API rejects store and OpenAI-only service tiers.
         )
         items = [item.model_dump(exclude_none=True) for item in response.output]
         details = getattr(response, "incomplete_details", None)
