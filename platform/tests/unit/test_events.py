@@ -22,6 +22,7 @@ CONTRACT_EVENT_TYPES = {
     "sandbox_usage",
     "sandbox_denied",
     "turn",
+    "context_compacted",
     "tool_call",
     "tool_result",
     "harness_decision",
@@ -51,6 +52,26 @@ def tool_call_data(n: int) -> dict[str, object]:
 
 def test_every_contract_event_type_has_a_data_model() -> None:
     assert set(EVENT_DATA_MODELS) == CONTRACT_EVENT_TYPES
+
+
+def test_context_compacted_event_can_be_published_and_read(tmp_path: Path) -> None:
+    log = tmp_path / "events.jsonl"
+    payload = {"estimated_input_tokens": 5212, "max_input_tokens": 5976}
+    with EventBus(log, ab_id="ab-1") as bus:
+        event = bus.publish("context_compacted", payload, run_id="run-1", arm="harness")
+    assert event.data == payload
+    assert list(read_events(log))[0] == event
+
+
+def test_context_compacted_event_does_not_log_prompt_contents(tmp_path: Path) -> None:
+    with EventBus(tmp_path / "events.jsonl", ab_id=None) as bus:
+        event = bus.publish(
+            "context_compacted",
+            {"estimated_input_tokens": 5212, "max_input_tokens": 5976},
+            run_id="run-1",
+            arm="bare",
+        )
+    assert event.data == {"estimated_input_tokens": 5212, "max_input_tokens": 5976}
 
 
 def test_seq_starts_at_one_and_increments(tmp_path: Path) -> None:

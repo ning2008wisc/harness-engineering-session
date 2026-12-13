@@ -14,6 +14,7 @@ EventType = Literal[
     "sandbox_usage",
     "sandbox_denied",
     "turn",
+    "context_compacted",
     "tool_call",
     "tool_result",
     "harness_decision",
@@ -89,6 +90,11 @@ class Turn(_Data):
     output_tokens: int
     reasoning_tokens: int
     message_excerpt: str
+
+
+class ContextCompacted(_Data):
+    estimated_input_tokens: int
+    max_input_tokens: int
 
 
 class ToolCallData(_Data):
@@ -247,6 +253,7 @@ EVENT_DATA_MODELS: dict[str, type[_Data]] = {
     "sandbox_usage": SandboxUsage,
     "sandbox_denied": SandboxDenied,
     "turn": Turn,
+    "context_compacted": ContextCompacted,
     "tool_call": ToolCallData,
     "tool_result": ToolResultData,
     "harness_decision": HarnessDecisionData,
