@@ -41,6 +41,22 @@ def test_groq_call_interval_from_env(clean_env: pytest.MonkeyPatch) -> None:
         Settings(_env_file=None)
 
 
+def test_class_profile_retains_default_timeout_but_respects_longer_override(
+    clean_env: pytest.MonkeyPatch,
+) -> None:
+    from shipharness.config.profiles import apply_profile
+
+    default = Settings(_env_file=None)
+    assert apply_profile(default, "class").run_timeout_s == 420
+
+    configured = default.model_copy(update={"run_timeout_s": 1200})
+    assert apply_profile(configured, "class").run_timeout_s == 1200
+
+    smaller = default.model_copy(update={"run_timeout_s": 100})
+    assert apply_profile(smaller, "class").run_timeout_s == 420
+    assert apply_profile(configured, "standard").run_timeout_s == 1200
+
+
 def test_empty_keys_are_treated_as_missing(clean_env: pytest.MonkeyPatch) -> None:
     clean_env.setenv("OPENAI_API_KEY", "")
     clean_env.setenv("LANGSMITH_API_KEY", "   ")
