@@ -57,6 +57,18 @@ def test_class_profile_retains_default_timeout_but_respects_longer_override(
     assert apply_profile(configured, "standard").run_timeout_s == 1200
 
 
+def test_legacy_provider_keys_never_used_as_cerebras_credentials(
+    clean_env: pytest.MonkeyPatch,
+) -> None:
+    clean_env.setenv("GROQ_API_KEY", "gsk_do_not_send_to_cerebras")
+    clean_env.setenv("OPENAI_API_KEY", "sk_do_not_send_to_cerebras")
+    config = Settings(_env_file=None)
+    assert config.cerebras_api_key is None
+    assert config.openai_api_key is None
+    clean_env.delenv("GROQ_API_KEY", raising=False)
+    clean_env.delenv("OPENAI_API_KEY", raising=False)
+
+
 def test_empty_keys_are_treated_as_missing(clean_env: pytest.MonkeyPatch) -> None:
     clean_env.setenv("CEREBRAS_API_KEY", "")
     clean_env.setenv("LANGSMITH_API_KEY", "   ")

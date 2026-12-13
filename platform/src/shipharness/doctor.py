@@ -81,9 +81,9 @@ class RealProbes:
     def _openai_client(self, settings: Settings):  # type: ignore[no-untyped-def]
         from openai import OpenAI
 
-        assert settings.openai_api_key is not None
+        assert settings.cerebras_api_key is not None
         return OpenAI(
-            api_key=settings.openai_api_key.get_secret_value(),
+            api_key=settings.cerebras_api_key.get_secret_value(),
             base_url=settings.cerebras_base_url,
             max_retries=0,
             timeout=20,
@@ -236,7 +236,7 @@ def run_doctor(
     )
     openai_check = _key_check(
         "CEREBRAS_API_KEY",
-        settings.openai_api_key is not None,
+        settings.cerebras_api_key is not None,
         offline,
         lambda: probes.openai(settings),
         "Cerebras",

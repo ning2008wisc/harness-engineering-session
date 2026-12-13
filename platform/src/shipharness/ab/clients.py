@@ -15,10 +15,10 @@ class MissingKey(RuntimeError):
 def make_openai_client(settings: Settings, timeout_s: float = 120.0) -> Any:
     from openai import OpenAI
 
-    if settings.openai_api_key is None:
+    if settings.cerebras_api_key is None:
         raise MissingKey("CEREBRAS_API_KEY is missing: add it to .env at the repo root")
     return OpenAI(
-        api_key=settings.openai_api_key.get_secret_value(),
+        api_key=settings.cerebras_api_key.get_secret_value(),
         base_url=settings.cerebras_base_url,
         max_retries=0,
         timeout=timeout_s,

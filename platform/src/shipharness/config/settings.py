@@ -22,7 +22,9 @@ class Settings(BaseSettings):
     )
 
     # Required keys (None when unset or empty; `shipharness doctor` reports them as missing).
-    openai_api_key: SecretStr | None = Field(
+    # Use the provider-specific field name: with populate_by_name=True an
+    # openai_api_key field would also accept the old OPENAI_API_KEY variable.
+    cerebras_api_key: SecretStr | None = Field(
         default=None, validation_alias="CEREBRAS_API_KEY"
     )
     cerebras_base_url: str = "https://api.cerebras.ai/v1"
@@ -84,6 +86,11 @@ class Settings(BaseSettings):
     exports_dir: Path = Path("exports")
     prices_file: Path = DEFAULT_PRICES_FILE
 
+    @property
+    def openai_api_key(self) -> SecretStr | None:
+        """Read-only compatibility accessor; never loads OPENAI_API_KEY."""
+        return self.cerebras_api_key
+
     @field_validator("shipharness_class_date", mode="before")
     @classmethod
     def _default_today(cls, value: object) -> str:
@@ -92,7 +99,7 @@ class Settings(BaseSettings):
         default."""
         return str(value).strip() if value is not None else ""
 
-    @field_validator("openai_api_key", "langsmith_api_key", mode="before")
+    @field_validator("cerebras_api_key", "langsmith_api_key", mode="before")
     @classmethod
     def _blank_is_missing(cls, value: object) -> object:
         if value is None:
