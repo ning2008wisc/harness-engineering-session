@@ -181,6 +181,40 @@ def test_tool_list_is_identical_every_turn(tmp_path: Path) -> None:
     assert all(json.dumps(tools) == first for tools in client.tools)
 
 
+def test_context_compaction_keeps_call_result_pairs_and_task(tmp_path: Path) -> None:
+    from shipharness.runner.loop import compact_model_context, estimate_input_tokens
+    from shipharness.runner.tools import TOOL_SCHEMAS
+
+    items = [
+        {"role": "developer", "content": [{"type": "input_text", "text": "rules"}]},
+        {"role": "user", "content": [{"type": "input_text", "text": "ticket"}]},
+    ]
+    for i in range(8):
+        items.append({"type": "function_call", "call_id": f"call_{i}",
+                      "name": "read_file", "arguments": '{"path":"app.py"}'})
+        items.append({"type": "function_call_output", "call_id": f"call_{i}",
+                      "output": "x" * 3000})
+    original = estimate_input_tokens(items, TOOL_SCHEMAS)
+    assert compact_model_context(items, TOOL_SCHEMAS, max_input_tokens=4500)
+    assert estimate_input_tokens(items, TOOL_SCHEMAS) <= 4500
+    assert items[0]["role"] == "developer" and items[1]["role"] == "user"
+    calls = [x["call_id"] for x in items if x.get("type") == "function_call"]
+    outputs = [x["call_id"] for x in items if x.get("type") == "function_call_output"]
+    assert calls == outputs
+    assert len(calls) >= 2
+    assert original > estimate_input_tokens(items, TOOL_SCHEMAS)
+
+
+def test_context_compaction_is_noop_under_budget() -> None:
+    from shipharness.runner.loop import compact_model_context
+    from shipharness.runner.tools import TOOL_SCHEMAS
+
+    items = [{"role": "developer", "content": "rules"}, {"role": "user", "content": "ticket"}]
+    before = json.dumps(items)
+    assert compact_model_context(items, TOOL_SCHEMAS, max_input_tokens=10000) is False
+    assert json.dumps(items) == before
+
+
 def test_invalid_json_arguments_become_an_error_result(tmp_path: Path) -> None:
     bad = Step(
         output_items=[

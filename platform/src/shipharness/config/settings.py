@@ -59,6 +59,9 @@ class Settings(BaseSettings):
 
     # Groq API call pacing (seconds between starts, shared by both arms and reviewer).
     groq_min_call_interval_s: float = Field(default=0.0, ge=0.0, le=300.0)
+    # A conservative request ceiling for free-tier 8,000 TPM accounts.
+    # Includes the max model output reservation and estimated input/tools.
+    groq_max_request_tokens: int = Field(default=7000, ge=1000, le=1000000)
 
     # Run limits
     max_turns_per_session: int = 30
