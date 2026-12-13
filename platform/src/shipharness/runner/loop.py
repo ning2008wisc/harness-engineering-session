@@ -511,6 +511,9 @@ class _Run:
         rejected_patches = 0
         patch_refresh_budget = [5]  # automatic targeted refreshes, separate from 6 reads
         validated_patch = False
+        validated_layers: set[str] = set()
+        completion_checkpoint_pending = False
+        completion_checkpoint_sent = False
         turns, text_only, wrapup_sent = 0, 0, False
         exploration_calls = 0
         implementation_started = False
@@ -578,9 +581,16 @@ class _Run:
                     if handoff_requested and not handoff_complete:
                         active_tools = []  # text-only Explore handoff
                     elif handoff_active:
-                        # Keep exploration bounded through implementation and repair.
-                        allowed = {"apply_patch", "finish"}
-                        if patch_applied:
+                        # After a verified API/service/repository vertical slice, give
+                        # the agent one explicit review/finish checkpoint. A focused
+                        # read can uncover missing behavior; following turns may
+                        # patch again. Passing visible tests alone never claims done.
+                        checkpoint_turn = completion_checkpoint_pending
+                        allowed = (
+                            {"finish"} if checkpoint_turn
+                            else {"apply_patch", "finish"}
+                        )
+                        if patch_applied and not checkpoint_turn:
                             allowed.add("run_visible_tests")
                         # Generic shell runs allow unlimited cat/sed/tail exploration.
                         # Automatic syntax/tests still run through the guarded toolbox.
@@ -588,6 +598,8 @@ class _Run:
                             allowed.add("read_file")
                         active_tools = [tool for tool in self.tools if tool["name"] in allowed]
                     response, reservation = self.call_model(items, tools=active_tools)
+                    if handoff_active and completion_checkpoint_pending:
+                        completion_checkpoint_pending = False
                     turns += 1
                     self.turns_total += 1
                     self.ctx.turn = turns
@@ -802,6 +814,39 @@ class _Run:
                                 ))
                         if passed:
                             validated_patch = True
+                            for patch in patches:
+                                for path in patch_paths(
+                                    str(patch.arguments.get("patch", ""))
+                                )[0]:
+                                    for layer in ("api", "services", "repositories"):
+                                        if path.startswith(f"app/{layer}/") and path.endswith(".py"):
+                                            validated_layers.add(layer)
+                            if (
+                                not completion_checkpoint_sent
+                                and validated_layers == {"api", "services", "repositories"}
+                            ):
+                                completion_checkpoint_sent = True
+                                completion_checkpoint_pending = True
+                                self.emit(
+                                    "build_completion_checkpoint",
+                                    {"session_index": index, "turn": turns,
+                                     "validated_layers": sorted(validated_layers)},
+                                )
+                                items.append(_text_item(
+                                    "user",
+                                    "COMPLETION CHECKPOINT: API, services and repositories "
+                                    "have each passed automatic syntax and visible tests. "
+                                    "Do not create probe files or speculative patches. "
+                                    "Compare the implementation with the ticket, including "
+                                    "tenant isolation, 404/422, archived/deleted rows, "
+                                    "literal search and cursor pagination. "
+                                    "On your NEXT turn choose finish(claim='done', summary="
+                                    "'implemented and validated ...') ONLY if all requirements "
+                                    "are met, or use one focused read_file to investigate a "
+                                    "specific missing requirement. If blocked, finish "
+                                    "claim='not_done' with the remaining gap. "
+                                    "A successful test alone is not sufficient for done.",
+                                ))
                             items.append(
                                 _text_item(
                                     "user",

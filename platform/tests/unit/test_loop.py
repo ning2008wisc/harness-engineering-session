@@ -1520,3 +1520,56 @@ def test_handoff_repair_sees_first_full_pytest_traceback(
         and str(event.data.get("call_id", "")).startswith("auto_diagnose_")
         for event in read_events(log)
     )
+
+
+def test_handoff_verified_vertical_slice_requests_finish_checkpoint(
+    tmp_path: Path,
+) -> None:
+    ws = _git_repo(tmp_path)
+    for folder in ("api", "services", "repositories"):
+        path = ws / "app" / folder
+        path.mkdir(parents=True, exist_ok=True)
+        (path / "issues.py").write_text("x = 1\n", encoding="utf-8")
+    client = ScriptedModelClient([
+        read_app(), read_app(), read_app(), read_app(),
+        text_step(
+            "FILES: app/api/issues.py app/services/issues.py "
+            "app/repositories/issues.py. Implement all three layers."
+        ),
+        tool_step(
+            "apply_patch",
+            patch="*** Begin Patch\n*** Update File: app/api/issues.py\n"
+                  "@@\n-x = 1\n+x = 2\n*** End Patch",
+        ),
+        tool_step(
+            "apply_patch",
+            patch="*** Begin Patch\n*** Update File: app/repositories/issues.py\n"
+                  "@@\n-x = 1\n+x = 2\n*** End Patch",
+        ),
+        tool_step(
+            "apply_patch",
+            patch="*** Begin Patch\n*** Update File: app/services/issues.py\n"
+                  "@@\n-x = 1\n+x = 2\n*** End Patch",
+        ),
+        finish("done", "All feature requirements implemented and validated."),
+    ])
+    tracker = CostTracker(
+        PRICES, Caps(0.2, 0.04, 2.5, 2.5, 25.0), tmp_path / "ledger.jsonl", "test"
+    )
+    log = tmp_path / "events.jsonl"
+    with EventBus(log, ab_id="ab-1") as bus:
+        result = run_agent(
+            spec(tmp_path, workspace=ws), Harness([]), _RepoSandbox(ws), bus, tracker,
+            NullTracer(), client,
+            RunOptions(explore_implement_handoff=True, sleep=lambda _s: None),
+        )
+    assert result.claim == "done"
+    assert any(
+        event.type == "build_completion_checkpoint"
+        for event in read_events(log)
+    )
+    assert "COMPLETION CHECKPOINT" in str(client.inputs[-1])
+    last_tools = {tool["name"] for tool in client.tools[-1]}
+    assert "finish" in last_tools
+    assert "read_file" in last_tools
+    assert "apply_patch" not in last_tools
