@@ -1,4 +1,4 @@
-"""Thread-safe pacing for Groq model calls; does not log credentials or HTTP bodies."""
+"""Thread-safe pacing for hosted inference model calls; never logs credentials or bodies."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from typing import Any
 
 
 class GroqCallPacer:
-    """Share one start-time schedule across arms and reviewer in a single run.
+    """Provider-neutral shared pacing for agents and reviewer (legacy class name).
 
     The lock is only held while reserving a call start; network I/O remains
     concurrent. The next slot is reserved before sleeping, preventing bursts.

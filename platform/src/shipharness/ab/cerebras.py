@@ -8,7 +8,6 @@ It wraps the (optionally LangSmith-instrumented) OpenAI SDK instance.
 
 from __future__ import annotations
 
-import json
 from types import SimpleNamespace
 from typing import Any
 
@@ -56,7 +55,8 @@ def _chat_messages(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     "arguments": str(item.get("arguments", "{}")),
                 },
             }
-            if messages and messages[-1].get("role") == "assistant" and "tool_calls" in messages[-1]:
+            if (messages and messages[-1].get("role") == "assistant"
+                    and "tool_calls" in messages[-1]):
                 messages[-1]["tool_calls"].append(call)
             else:
                 messages.append({"role": "assistant", "content": None, "tool_calls": [call]})
@@ -131,7 +131,9 @@ def _base_response(completion: Any) -> Any:
         output=output,
         usage=_usage(completion.usage),
         status=status,
-        incomplete_details=SimpleNamespace(reason="max_output_tokens") if status == "incomplete" else None,
+        incomplete_details=(
+            SimpleNamespace(reason="max_output_tokens") if status == "incomplete" else None
+        ),
         service_tier=None,
         output_text=content,
     )

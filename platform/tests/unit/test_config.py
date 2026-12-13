@@ -33,7 +33,7 @@ def test_defaults_match_contracts(clean_env: pytest.MonkeyPatch) -> None:
     assert s.sandbox_mode == "docker"
 
 
-def test_groq_call_interval_from_env(clean_env: pytest.MonkeyPatch) -> None:
+def test_cerebras_call_interval_from_env(clean_env: pytest.MonkeyPatch) -> None:
     clean_env.setenv("CEREBRAS_MIN_CALL_INTERVAL_S", "20")
     assert Settings(_env_file=None).cerebras_min_call_interval_s == 20.0
     clean_env.setenv("CEREBRAS_MIN_CALL_INTERVAL_S", "-1")

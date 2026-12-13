@@ -42,7 +42,7 @@ def apply_profile(settings: Settings, profile: str) -> Settings:
     if not overrides:
         return settings
     # Preserve the class baseline, but honor explicitly larger user timeouts.
-    # Free-tier Groq pacing (e.g. 20 s between model calls) can easily outlast
+    # Optional Cerebras pacing (e.g. 20 s between model calls) can easily outlast
     # the historical 420 s class window on a 30-turn task.
     if profile == "class":
         overrides = {**overrides, "run_timeout_s": max(420, settings.run_timeout_s)}
