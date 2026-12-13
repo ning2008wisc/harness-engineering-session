@@ -136,3 +136,13 @@ def test_class_date_is_empty_unless_set_for_the_class_day(clean_env: pytest.Monk
     assert Settings(_env_file=None).shipharness_class_date == ""
     clean_env.setenv("SHIPHARNESS_CLASS_DATE", "2026-10-20")
     assert Settings(_env_file=None).shipharness_class_date == "2026-10-20"
+
+
+
+def test_skip_reviewer_is_explicit_opt_in(clean_env: pytest.MonkeyPatch) -> None:
+    clean_env.delenv("SHIPHARNESS_SKIP_REVIEWER", raising=False)
+    assert Settings(_env_file=None).shipharness_skip_reviewer is False
+    clean_env.setenv("SHIPHARNESS_SKIP_REVIEWER", "true")
+    assert Settings(_env_file=None).shipharness_skip_reviewer is True
+    clean_env.setenv("SHIPHARNESS_SKIP_REVIEWER", "false")
+    assert Settings(_env_file=None).shipharness_skip_reviewer is False

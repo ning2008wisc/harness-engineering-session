@@ -159,6 +159,7 @@ class ABDeps:
     tracer: Tracer = field(default_factory=NullTracer)
     reviewer: Reviewer | None = None
     grading_criteria: str = ""
+    skip_reviewer: bool = False
     workspace_base: Path | None = None
     layer_registry: Mapping[str, type] | None = None
     harness_kwargs: dict[str, Any] = field(default_factory=dict)
@@ -334,6 +335,7 @@ def make_referee(task: ABTask, deps: ABDeps, checkpoint_sha: str | None, base_di
             tracer=deps.tracer,
             reviewer=deps.reviewer,
             grading_criteria=deps.grading_criteria,
+            skip_reviewer=deps.skip_reviewer,
             mutants=_referee_mutants(task, deps, checkpoint_sha),
             mutant_runner=deps.mutant_runner,
             baseline_cache_dir=deps.baseline_cache_dir,

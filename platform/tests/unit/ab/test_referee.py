@@ -741,3 +741,29 @@ def test_ids_without_a_batched_outcome_fall_back_to_isolated_runs() -> None:
     box = _batched_box({a: "PASSED", b: "FAILED"}, summary_only=True)
     assert Referee._passing_unmutated(box, [a, b]) == [a]
     assert sum("-m pytest" in c for c in box.commands) == 3  # one batch, then one per test
+
+
+
+def test_reviewer_bypass_auto_accept_is_explicit_and_never_calls_reviewer(
+    course_repo: Path, tmp_path: Path,
+) -> None:
+    called = []
+
+    def reviewer(inp):  # type: ignore[no-untyped-def]
+        called.append(inp)
+        raise AssertionError("reviewer must not run when bypassed")
+
+    factory = Factory(all_green())
+    d = deps(
+        course_repo, tmp_path, factory, reviewer=reviewer,
+        skip_reviewer=True, grading_criteria="R1..R7",
+    )
+    verdict, events = judge(Referee(task(), d), tmp_path, PRODUCT)
+    assert not called
+    assert verdict.record.reviewer_verdict == "accept"
+    assert verdict.record.reviewer_skipped is True
+    assert verdict.record.reviewer_agrees is None
+    assert verdict.record.review_cost_usd == 0
+    assert not any(e.type == "reviewer_output" for e in events)
+    assert verdict.record.hidden_total > 0
+    assert any(e.type == "check_result" for e in events)

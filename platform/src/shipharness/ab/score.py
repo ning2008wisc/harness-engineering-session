@@ -53,6 +53,7 @@ class ScoreRecord(BaseModel):
     redone_lines_pct: float | None
     board_ok: bool
     reviewer_verdict: Literal["accept", "reject"] | None
+    reviewer_skipped: bool = False  # auto-accept override; no independent review performed
     reviewer_agrees: bool | None
     primary: dict[str, float | int | bool]
     passed_primary: bool

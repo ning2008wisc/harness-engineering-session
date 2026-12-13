@@ -89,6 +89,7 @@ class Runtime:
             tracer=self.tracer,
             reviewer=self.reviewer if reviewer else None,
             grading_criteria=grading_criteria(),
+            skip_reviewer=self.settings.shipharness_skip_reviewer,
             sandboxed=self.sandboxed,
             container_paths=self.sandboxed,
             policy_summary=self.policy_summary,
