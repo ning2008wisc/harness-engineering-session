@@ -3,7 +3,7 @@
 `standard` keeps the settings as loaded (the default for every command). `class` is for live class
 runs only (`make demo-N`, `make final`, `make show-N`): reasoning effort low for the agent arms,
 2 CPUs for every arm, referee, and preview container, the OpenAI Fast tier for the agent arms'
-model calls, a 420 s agent time limit (RUN_TIMEOUT_S) for both arms, so a run fits the class
+model calls, a minimum 420 s agent time limit (RUN_TIMEOUT_S) for both arms (higher .env values are respected), so a run fits the class
 window (`standard` keeps 300 s), and 900 s of harness work (HARNESS_TIMEOUT_S) for both arms
 (`standard` keeps 120 s): at 120 s the harness's own work (handoff test runs, gates, test filters)
 ended harness arms during session-end work (show-2 and demo-3, 2026-10-18; the final,
@@ -30,7 +30,7 @@ PROFILES: dict[str, dict[str, Any]] = {
 }
 PROFILE_HELP = (
     "standard (settings as loaded) or class (live class runs: low effort, default tier, 2 CPUs, 420 s agent"
-    " time, 900 s harness time)."
+    " minimum time, 900 s harness time)."
 )
 
 
@@ -39,4 +39,11 @@ def apply_profile(settings: Settings, profile: str) -> Settings:
     if profile not in PROFILES:
         raise ValueError(f"unknown profile {profile!r}: {', '.join(PROFILES)}")
     overrides = PROFILES[profile]
-    return settings.model_copy(update=overrides) if overrides else settings
+    if not overrides:
+        return settings
+    # Preserve the class baseline, but honor explicitly larger user timeouts.
+    # Free-tier Groq pacing (e.g. 20 s between model calls) can easily outlast
+    # the historical 420 s class window on a 30-turn task.
+    if profile == "class":
+        overrides = {**overrides, "run_timeout_s": max(420, settings.run_timeout_s)}
+    return settings.model_copy(update=overrides)
