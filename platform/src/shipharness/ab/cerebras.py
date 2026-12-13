@@ -153,9 +153,13 @@ class CerebrasResponsesAdapter:
     ) -> Any:
         kwargs: dict[str, Any] = {
             "model": model, "messages": _chat_messages(input),
-            "tools": _tools(tools), "tool_choice": tool_choice,
             "max_completion_tokens": max_output_tokens,
         }
+        # Cerebras Chat Completions expects tool fields only when tools exist.
+        # The Explore handoff deliberately uses a tool-free planning call.
+        if tools:
+            kwargs["tools"] = _tools(tools)
+            kwargs["tool_choice"] = tool_choice
         if reasoning and reasoning.get("effort"):
             kwargs["reasoning_effort"] = reasoning["effort"]
         completion = self.raw_client.chat.completions.create(**kwargs)
