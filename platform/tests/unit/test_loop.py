@@ -1329,3 +1329,105 @@ def test_handoff_requires_production_change_before_test_only_patch(
         and event.data["output_excerpt"].startswith("applied:")
         for event in events
     )
+
+
+def test_handoff_refreshes_successful_patch_without_spending_read_quota(
+    tmp_path: Path,
+) -> None:
+    ws = _git_repo(tmp_path)
+    client = ScriptedModelClient([
+        read_app(), read_app(), read_app(), read_app(),
+        text_step("FILES: app.py. Implement x = 2."),
+        tool_step(
+            "apply_patch",
+            patch="*** Begin Patch\n*** Update File: app.py\n@@\n-x = 1\n+x = 2\n*** End Patch",
+        ),
+        finish(),
+    ])
+    tracker = CostTracker(
+        PRICES, Caps(0.2, 0.04, 2.5, 2.5, 25.0), tmp_path / "ledger.jsonl", "test"
+    )
+    with EventBus(tmp_path / "events.jsonl", ab_id="ab-1") as bus:
+        result = run_agent(
+            spec(tmp_path, workspace=ws), Harness([]), _RepoSandbox(ws), bus, tracker,
+            NullTracer(), client,
+            RunOptions(explore_implement_handoff=True, sleep=lambda _s: None),
+        )
+    assert result.claim == "done"
+    # Only app/ paths are automatically refreshed. app.py is not in app/,
+    # so no broad or arbitrary-file refresh occurs.
+    assert not any(
+        "Updated source after patch" in str(item.get("content"))
+        for item in client.inputs[-1]
+    )
+
+
+def test_handoff_refreshes_changed_production_file(tmp_path: Path) -> None:
+    ws = _git_repo(tmp_path)
+    client = ScriptedModelClient([
+        read_app(), read_app(), read_app(), read_app(),
+        text_step("FILES: app/main.py. Implement x = 2."),
+        tool_step(
+            "apply_patch",
+            patch=(
+                "*** Begin Patch\n*** Update File: app/main.py\n"
+                "@@\n-x = 1\n+x = 2\n*** End Patch"
+            ),
+        ),
+        finish(),
+    ])
+    tracker = CostTracker(
+        PRICES, Caps(0.2, 0.04, 2.5, 2.5, 25.0), tmp_path / "ledger.jsonl", "test"
+    )
+    log = tmp_path / "events.jsonl"
+    with EventBus(log, ab_id="ab-1") as bus:
+        result = run_agent(
+            spec(tmp_path, workspace=ws), Harness([]), _RepoSandbox(ws), bus, tracker,
+            NullTracer(), client,
+            RunOptions(explore_implement_handoff=True, sleep=lambda _s: None),
+        )
+    assert result.claim == "done"
+    assert (ws / "app/main.py").read_text(encoding="utf-8") == "x = 2\n"
+    replay = client.inputs[-1]
+    assert any(
+        "Updated source after patch" in str(item.get("content"))
+        and "x = 2" in str(item.get("content"))
+        for item in replay
+    )
+    assert sum(
+        event.type == "tool_call"
+        and event.data["name"] == "read_file"
+        and str(event.data.get("call_id", "")).startswith("patch_refresh_")
+        for event in read_events(log)
+    ) == 1
+
+
+def test_handoff_refreshes_current_file_after_stale_patch(tmp_path: Path) -> None:
+    ws = _git_repo(tmp_path)
+    client = ScriptedModelClient([
+        read_app(), read_app(), read_app(), read_app(),
+        text_step("FILES: app/main.py. Implement x = 2."),
+        tool_step(
+            "apply_patch",
+            patch=(
+                "*** Begin Patch\n*** Update File: app/main.py\n"
+                "@@\n-x = 42\n+x = 2\n*** End Patch"
+            ),
+        ),
+        finish("not_done", "stale context"),
+    ])
+    tracker = CostTracker(
+        PRICES, Caps(0.2, 0.04, 2.5, 2.5, 25.0), tmp_path / "ledger.jsonl", "test"
+    )
+    with EventBus(tmp_path / "events.jsonl", ab_id="ab-1") as bus:
+        result = run_agent(
+            spec(tmp_path, workspace=ws), Harness([]), _RepoSandbox(ws), bus, tracker,
+            NullTracer(), client,
+            RunOptions(explore_implement_handoff=True, sleep=lambda _s: None),
+        )
+    assert result.claim == "not_done"
+    assert any(
+        "Patch context mismatch" in str(item.get("content"))
+        and "x = 1" in str(item.get("content"))
+        for item in client.inputs[-1]
+    )

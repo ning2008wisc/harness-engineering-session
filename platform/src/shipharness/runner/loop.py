@@ -509,6 +509,7 @@ class _Run:
         post_handoff_reads = [6]
         failed_validations = 0
         rejected_patches = 0
+        patch_refresh_budget = [5]  # automatic targeted refreshes, separate from 6 reads
         validated_patch = False
         turns, text_only, wrapup_sent = 0, 0, False
         exploration_calls = 0
@@ -696,6 +697,34 @@ class _Run:
                         and not outcome.ok
                     ]
                     if rejected:
+                        # Recover current source after a stale hunk or no-op patch.
+                        # These reads do not consume the agent's six explicit reads.
+                        stale = [
+                            call for call, outcome in results
+                            if call is not None
+                            and call.name == "apply_patch"
+                            and not outcome.ok
+                            and any(token in outcome.output.lower() for token in (
+                                "hunk", "no change", "does not apply",
+                            ))
+                        ]
+                        if stale and patch_refresh_budget[0] > 0:
+                            changed_paths = [
+                                path for call in stale
+                                for path in patch_paths(
+                                    str(call.arguments.get("patch", ""))
+                                )[0]
+                            ]
+                            refreshed = self.refresh_patch_context(
+                                changed_paths, index, turns, patch_refresh_budget,
+                            )
+                            if refreshed:
+                                items.append(_text_item(
+                                    "user",
+                                    "Patch context mismatch. Use these CURRENT file "
+                                    "lines to make your next patch (not old context):\n"
+                                    + refreshed,
+                                ))
                         rejected_patches += len(rejected)
                         if rejected_patches >= 4:
                             self.claim_summary = (
@@ -752,6 +781,25 @@ class _Run:
                                 ),
                             },
                         )
+                        # Always refresh the changed source after a successful
+                        # patch, including when validation failed. The next patch
+                        # must use the post-edit file, not pre-edit excerpts.
+                        if patch_refresh_budget[0] > 0:
+                            refreshed = self.refresh_patch_context(
+                                [
+                                    path for patch in patches
+                                    for path in patch_paths(
+                                        str(patch.arguments.get("patch", ""))
+                                    )[0]
+                                ],
+                                index, turns, patch_refresh_budget,
+                            )
+                            if refreshed:
+                                items.append(_text_item(
+                                    "user",
+                                    "Updated source after patch (current workspace):\n"
+                                    + refreshed,
+                                ))
                         if passed:
                             validated_patch = True
                             items.append(
@@ -833,6 +881,49 @@ class _Run:
             if result.ok:
                 excerpts.append(result.output[:3200])
         return excerpts
+
+    def refresh_patch_context(
+        self,
+        paths: list[str],
+        index: int,
+        turn: int,
+        budget: list[int],
+    ) -> str:
+        """Refresh at most three changed Python files via the guarded read_file tool.
+
+        A global per-session budget prevents repeated failures from flooding the
+        transcript. This is distinct from the agent's six explicit reads.
+        """
+        if budget[0] <= 0:
+            return ""
+        budget[0] -= 1
+        excerpts: list[str] = []
+        seen: set[str] = set()
+        for number, path in enumerate(paths):
+            if (
+                path in seen
+                or not path.endswith(".py")
+                or not path.startswith("app/")
+                or len(excerpts) >= 3
+            ):
+                continue
+            seen.add(path)
+            call = {
+                "type": "function_call",
+                "call_id": f"patch_refresh_{index}_{turn}_{number}",
+                "name": "read_file",
+                "arguments": json.dumps({
+                    "path": path, "start_line": 1, "max_lines": 120,
+                }),
+            }
+            outcomes: list[tuple[ToolCall | None, ToolResult]] = []
+            # Keep synthetic tool calls out of the model transcript, while
+            # enforcing workspace path safety and ordinary tool checks.
+            self.process_calls([call], [], "build", results=outcomes)
+            outcome = outcomes[0][1]
+            if outcome.ok:
+                excerpts.append(outcome.output[:2500])
+        return "\n\n".join(excerpts)
 
     def process_calls(
         self,
