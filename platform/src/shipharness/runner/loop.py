@@ -201,9 +201,15 @@ class _Run:
                 attempt += 1
                 if kind != "retry" or attempt >= self.options.max_attempts:
                     detail = _ERROR_TEXT[kind]
-                    if kind == "abort_other":
-                        status = getattr(exc, "status_code", "n/a")
-                        detail = f"{detail}: {type(exc).__name__} (status {status})"
+                    if kind in {"abort_other", "retry"}:
+                        # Never include provider exception messages or request/response
+                        # bodies: those can contain secrets, prompts and tool output.
+                        status = getattr(exc, "status_code", None)
+                        status_text = status if isinstance(status, int) else "n/a"
+                        detail = (
+                            f"{detail}: {type(exc).__name__} "
+                            f"(status {status_text}, attempts {attempt})"
+                        )
                     raise _ModelFailure(detail) from None
                 self.options.sleep(float(2 ** (attempt - 1)))
 
