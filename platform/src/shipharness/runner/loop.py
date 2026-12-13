@@ -45,10 +45,10 @@ SETUP_COMMIT = (
 )
 
 _ERROR_TEXT = {
-    "abort_auth": "OpenAI rejected the request: check OPENAI_API_KEY (authentication failed).",
-    "abort_billing": "OpenAI billing limit reached (quota or spend limit); add credit and retry.",
-    "abort_other": "OpenAI request failed",
-    "retry": "OpenAI request kept failing after retries",
+    "abort_auth": "Cerebras rejected the request: check CEREBRAS_API_KEY (authentication failed).",
+    "abort_billing": "Cerebras credit or billing limit reached; verify trial balance or purchased credits.",
+    "abort_other": "Cerebras request failed",
+    "retry": "Cerebras request kept failing after retries",
 }
 
 
@@ -58,7 +58,7 @@ _T = TypeVar("_T")
 @dataclass
 class RunOptions:
     wrapup_turns: int = 3
-    max_request_tokens: int | None = None  # Groq TPM-aware single-request ceiling
+    max_request_tokens: int | None = None  # Cerebras configured token-aware single-request ceiling
     tool_timeout_s: int = 120
     run_timeout_s: int = 300  # agent working time only; harness work is excluded
     harness_timeout_s: float | None = None  # harness work (HARNESS_TIMEOUT_S); None = no limit
@@ -123,7 +123,7 @@ def compact_model_context(
             output = items[idx].get("output", "")
             if isinstance(output, str) and len(output) > 800:
                 items[idx]["output"] = (
-                    output[:650] + "\n[tool output shortened to fit Groq TPM budget]"
+                    output[:650] + "\n[tool output shortened to fit Cerebras configured token budget]"
                 )
                 changed = True
 
@@ -240,7 +240,7 @@ class _Run:
             max_input = self.options.max_request_tokens - self.spec.max_output_tokens
             if max_input <= 0:
                 raise _ModelFailure(
-                    "Groq request budget is smaller than MAX_OUTPUT_TOKENS; "
+                    "Cerebras request budget is smaller than MAX_OUTPUT_TOKENS; "
                     "increase GROQ_MAX_REQUEST_TOKENS or lower MAX_OUTPUT_TOKENS"
                 )
             if compact_model_context(items, self.tools, max_input_tokens=max_input):
@@ -252,11 +252,11 @@ class _Run:
                 base_tokens = estimate_input_tokens(items[:2], self.tools)
                 total_tokens = estimate_input_tokens(items, self.tools)
                 raise _ModelFailure(
-                    "Groq context exceeds configured request budget after compaction: "
+                    "Cerebras context exceeds configured request budget after compaction: "
                     f"estimated input {total_tokens}, permitted input {max_input}; "
                     f"base prompts + tool schemas estimate {base_tokens}. "
                     "If base alone exceeds the budget, increase GROQ_MAX_REQUEST_TOKENS "
-                    "only within your actual Groq TPM plan, or reduce the task prompt. "
+                    "only within your actual Cerebras configured token plan, or reduce the task prompt. "
                     "Otherwise reduce MAX_OUTPUT_TOKENS."
                 )
         reservation = self.cost.reserve(

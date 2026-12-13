@@ -6,7 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import AliasChoices, Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from shipharness.config.prices import DEFAULT_PRICES_FILE, REPO_ROOT
@@ -23,19 +23,19 @@ class Settings(BaseSettings):
 
     # Required keys (None when unset or empty; `shipharness doctor` reports them as missing).
     openai_api_key: SecretStr | None = Field(
-        default=None, validation_alias=AliasChoices("GROQ_API_KEY", "OPENAI_API_KEY")
+        default=None, validation_alias="CEREBRAS_API_KEY"
     )
-    groq_base_url: str = "https://api.groq.com/openai/v1"
+    cerebras_base_url: str = "https://api.cerebras.ai/v1"
     langsmith_api_key: SecretStr | None = None
 
     # Models
     openai_model: str = Field(
-        default="openai/gpt-oss-20b", validation_alias=AliasChoices("GROQ_MODEL", "OPENAI_MODEL")
+        default="qwen-3.8-27b", validation_alias="CEREBRAS_MODEL"
     )
     openai_reasoning_effort: str = "medium"
     openai_eval_model: str = Field(
-        default="openai/gpt-oss-20b",
-        validation_alias=AliasChoices("GROQ_EVAL_MODEL", "OPENAI_EVAL_MODEL"),
+        default="qwen-3.8-27b",
+        validation_alias="CEREBRAS_EVAL_MODEL",
     )
     openai_eval_reasoning_effort: str = "medium"
     # "fast": the Fast tier (class profile, agent arms only); calls are priced by the tier the
@@ -57,11 +57,11 @@ class Settings(BaseSettings):
     # Every model call in this ledger, from its first entry.
     max_build_total_usd: float = 15.00
 
-    # Groq API call pacing (seconds between starts, shared by both arms and reviewer).
-    groq_min_call_interval_s: float = Field(default=0.0, ge=0.0, le=300.0)
-    # A conservative request ceiling for free-tier 8,000 TPM accounts.
-    # Includes the max model output reservation and estimated input/tools.
-    groq_max_request_tokens: int = Field(default=7000, ge=1000, le=1000000)
+    # Cerebras pacing shared across arms and reviewer. Default 0: no arbitrary Groq delay.
+    cerebras_min_call_interval_s: float = Field(default=0.0, ge=0.0, le=300.0)
+    # Optional bounded context for accounts with lower Cerebras per-request limits.
+    # None keeps the full tool history; avoid the aggressive Groq 8K TPM compactor.
+    cerebras_max_request_tokens: int | None = Field(default=None, ge=1000, le=1000000)
 
     # Run limits
     max_turns_per_session: int = 30

@@ -33,10 +33,10 @@ MAX_DIFF_CHARS = 80_000
 MAX_REVIEW_OUTPUT_TOKENS = 8_000
 MIN_REVIEW_OUTPUT_TOKENS = 1_000
 _ERRORS = {
-    "abort_auth": "OpenAI rejected the request: check OPENAI_API_KEY (authentication failed).",
-    "abort_billing": "OpenAI billing limit reached (quota or spend limit).",
-    "abort_other": "OpenAI request failed",
-    "retry": "OpenAI request kept failing after retries",
+    "abort_auth": "Cerebras rejected the request: check CEREBRAS_API_KEY (authentication failed).",
+    "abort_billing": "Cerebras credit or billing limit reached.",
+    "abort_other": "Cerebras request failed",
+    "retry": "Cerebras request kept failing after retries",
 }
 
 ReviewStatus = Literal["ok", "incomplete", "refused", "error", "cap"]

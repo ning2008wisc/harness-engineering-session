@@ -375,12 +375,12 @@ def test_auth_error_ends_with_error_naming_the_variable_not_the_key(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     key = fake_openai_key()
-    monkeypatch.setenv("OPENAI_API_KEY", key)
+    monkeypatch.setenv("CEREBRAS_API_KEY", key)
     error = FakeAPIError(401, message=f"Incorrect API key provided: {key}")
     assert key in str(error)  # the provider error text carries the key: the check is not vacuous
     result, events, _ = run(tmp_path, [Step(error=error)])
     assert result.status == "ERROR"
-    assert result.error is not None and "OPENAI_API_KEY" in result.error
+    assert result.error is not None and "CEREBRAS_API_KEY" in result.error
     assert key not in result.error
     assert key not in (tmp_path / "events.jsonl").read_text(encoding="utf-8")
     assert types(events)[-1] == "run_end"

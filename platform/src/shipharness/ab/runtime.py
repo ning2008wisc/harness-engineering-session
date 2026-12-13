@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from shipharness.ab.clients import make_openai_client
+from shipharness.ab.cerebras import CerebrasResponsesAdapter
 from shipharness.ab.demo import ABDeps
 from shipharness.ab.referee import Reviewer
 from shipharness.config import Prices, Settings
@@ -134,11 +135,13 @@ def build_runtime(
     policy = default_policy(settings)
     sandboxed = settings.sandbox_mode == "docker"
     shared: dict[str, Any] = {}
-    pacer = GroqCallPacer(settings.groq_min_call_interval_s)
+    pacer = GroqCallPacer(settings.cerebras_min_call_interval_s)
 
     def openai() -> Any:
         if "client" not in shared:  # one client, wrapped once, shared by both arms
-            shared["client"] = tracer.wrap_openai(make_openai_client(settings))
+            shared["client"] = CerebrasResponsesAdapter(
+                tracer.wrap_openai(make_openai_client(settings))
+            )
         return shared["client"]
 
     def client_factory(_arm: Arm) -> ModelClient:

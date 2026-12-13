@@ -46,3 +46,22 @@ cache_write = 0.33
 output = 0.71
 source = "https://console.groq.com/docs/model/openai/gpt-oss-120b"
 verified = "2026-12-12"
+
+# Cerebras Inference Developer tier list prices (USD per 1M tokens).
+# Free trial usage may be covered by promotional credits; cap accounting uses
+# paid list prices conservatively and never assumes an unverified zero rate.
+[models."qwen-3.8-27b"]
+input = 0.99
+cached_input = 0.99
+cache_write = 0.99
+output = 1.49
+source = "https://www.cerebras.ai/pricing"
+verified = "2026-12-12"
+
+[models."gpt-oss-120b"]
+input = 0.35
+cached_input = 0.35
+cache_write = 0.35
+output = 0.75
+source = "https://www.cerebras.ai/pricing"
+verified = "2026-12-12"
