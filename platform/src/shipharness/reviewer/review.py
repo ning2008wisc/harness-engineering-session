@@ -19,6 +19,7 @@ from shipharness.config import ModelPrice
 from shipharness.cost import CapExceeded, CostTracker, usage_from_openai
 from shipharness.reviewer.models import Review, ReviewInput
 from shipharness.runner.model import classify_openai_error
+from shipharness.runner.pacing import GroqCallPacer, retry_after_seconds
 from shipharness.tracing import Tracer
 
 REVIEWER_PROMPT = """\
@@ -88,6 +89,7 @@ def run_review(
     limit_usd: float | None = None,
     max_attempts: int = 3,
     sleep: Callable[[float], None] = time.sleep,
+    pacer: GroqCallPacer | None = None,
 ) -> ReviewOutcome:
     """Review one blinded diff. `client` is an OpenAI client (built with max_retries=0)."""
     key = key or f"review-{uuid.uuid4().hex[:8]}"
@@ -107,6 +109,8 @@ def run_review(
         attempt = 0
         while True:
             try:
+                if pacer is not None:
+                    pacer.acquire()
                 response = client.responses.parse(
                     model=model,
                     input=messages,
@@ -125,7 +129,10 @@ def run_review(
                     if kind == "abort_other":
                         detail = f"{detail}: {type(exc).__name__} (status {status})"
                     return ReviewOutcome(None, "error", scope.spent_usd, detail)
-                sleep(float(2 ** (attempt - 1)))
+                if pacer is not None and getattr(exc, "status_code", None) == 429:
+                    pacer.defer(retry_after_seconds(exc) or max(15.0, float(2 ** (attempt - 1))))
+                else:
+                    sleep(float(2 ** (attempt - 1)))
             except BaseException:
                 cost.release(reservation)
                 raise

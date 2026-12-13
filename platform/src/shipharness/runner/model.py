@@ -11,6 +11,7 @@ from typing import Any, Literal, Protocol
 from pydantic import BaseModel, ConfigDict
 
 from shipharness.cost import Usage, usage_from_openai
+from shipharness.runner.pacing import GroqCallPacer
 
 ErrorClass = Literal["retry", "abort_billing", "abort_auth", "abort_other"]
 _BILLING_CODES = {
@@ -50,8 +51,9 @@ class ModelClient(Protocol):
 class OpenAIModelClient:
     """Responses API with store=False: the full transcript is replayed each turn."""
 
-    def __init__(self, client: Any) -> None:
+    def __init__(self, client: Any, *, pacer: GroqCallPacer | None = None) -> None:
         self.client = client
+        self.pacer = pacer
 
     def respond(
         self,
@@ -63,6 +65,8 @@ class OpenAIModelClient:
         max_output_tokens: int,
         service_tier: str,
     ) -> ModelResponse:
+        if self.pacer is not None:
+            self.pacer.acquire()
         response = self.client.responses.create(
             model=model,
             input=input_items,
