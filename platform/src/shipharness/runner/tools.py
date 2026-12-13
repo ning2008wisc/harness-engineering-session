@@ -513,7 +513,7 @@ class ToolBox:
                 if isinstance(exc, SyntaxError):
                     line = exc.lineno or 1
                     lines = source.decode("utf-8", errors="replace").splitlines()
-                    context = "\\n".join(
+                    context = "\n".join(
                         f"{n:>4}  {lines[n - 1][:200]}"
                         for n in range(max(1, line - 4), min(len(lines), line + 4) + 1)
                     )
@@ -534,8 +534,8 @@ class ToolBox:
                     "SYNTAX PRECHECK REJECTED; entire patch rolled back. "
                     "Previous accepted changes are preserved. Repair ONLY the "
                     "reported syntax problem; use these numbered lines from the "
-                    "rejected candidate (not the current rolled-back workspace):\\n"
-                    + problem + "\\n" + context,
+                    "rejected candidate (not the current rolled-back workspace):\n"
+                    + problem + "\n" + context,
                     1,
                     [],
                 )

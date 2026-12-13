@@ -416,7 +416,7 @@ def test_patch_syntax_precheck_rolls_back_and_shows_numbered_context(
     original = (repo / "app/main.py").read_bytes()
     patch = (
         "*** Begin Patch\n*** Update File: app/main.py\n@@\n"
-        "-    return a + b\n+     return a + b\n"
+        "-    return a + b\n+return a + b\n"
         "*** End Patch"
     )
     result = box(repo, sandbox=local_sandbox).execute(call("apply_patch", patch=patch))
