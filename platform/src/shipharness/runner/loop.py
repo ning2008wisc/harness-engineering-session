@@ -765,7 +765,7 @@ class _Run:
         The agent may still use six focused read_file calls after handoff.
         """
         matches = re.findall(
-            r"(?<![\\w./-])app/(?:api|services|repositories)/[A-Za-z_][\\w-]*\\.py",
+            r"(?<![\w./-])app/(?:api|services|repositories)/[A-Za-z_][\w-]*\.py",
             plan,
         )
         selected: list[str] = []
