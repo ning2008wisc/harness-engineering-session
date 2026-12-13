@@ -795,7 +795,10 @@ class _Run:
                                 "remaining targeted read_file call."
                             )
                         if refreshed and (syntax_rejected or bad_format):
-                            repair += "\nCURRENT workspace source (not the rejected patch):\n" + refreshed
+                            repair += (
+                                "\nCURRENT workspace source (not the rejected patch):\n"
+                                + refreshed
+                            )
                         items.append(_text_item(
                             "user",
                             "Patch was rejected: " + last_failure[:1100] + "\n" + repair,
