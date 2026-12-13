@@ -277,7 +277,12 @@ def test_rate_limit_with_pacer_honours_retry_after_without_short_retries(
     err = RateLimitedError(429)
     err.response = SimpleNamespace(headers={"retry-after": "42"})
     pacer = GroqCallPacer(10.0, clock=lambda: times[0], sleep=sleep)
-    client = ScriptedModelClient([Step(error=err), finish()])
+    class PacedScriptedClient(ScriptedModelClient):
+        def respond(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+            self.pacer.acquire()
+            return super().respond(*args, **kwargs)
+
+    client = PacedScriptedClient([Step(error=err), finish()])
     client.pacer = pacer
     tracker = CostTracker(
         PRICES, Caps(run=0.2, review=0.04, session=2.5, batch=2.5, experiment=25.0),
