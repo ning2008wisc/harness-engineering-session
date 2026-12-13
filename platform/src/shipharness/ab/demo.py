@@ -281,6 +281,7 @@ def run_arm(
     s = deps.settings
     options = RunOptions(
         wrapup_turns=s.wrapup_turns,
+        explore_implement_handoff=s.explore_implement_handoff,
         max_request_tokens=s.cerebras_max_request_tokens,
         tool_timeout_s=s.tool_timeout_s,
         run_timeout_s=s.run_timeout_s,

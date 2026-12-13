@@ -67,6 +67,7 @@ class Settings(BaseSettings):
 
     # Run limits
     max_turns_per_session: int = 30
+    explore_implement_handoff: bool = False  # EXPLORE_IMPLEMENT_HANDOFF=true to opt in
     max_output_tokens: int = 8000
     wrapup_turns: int = 3
     tool_timeout_s: int = 120

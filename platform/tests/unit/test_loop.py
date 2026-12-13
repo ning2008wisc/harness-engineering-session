@@ -968,3 +968,39 @@ def test_visible_tests_dir_must_be_a_plain_relative_directory(tmp_path: Path, ba
 def test_visible_tests_dir_drops_a_trailing_slash(tmp_path: Path) -> None:
     assert spec(tmp_path, visible_tests_dir="tests/").visible_tests_dir == "tests"
     assert spec(tmp_path).visible_tests_dir == "tests/visible"
+
+
+def test_optional_explore_implement_handoff_uses_fresh_transcript(tmp_path: Path) -> None:
+    steps = [
+        read_app(), read_app(), read_app(), read_app(),
+        text_step("FILES: app.py. FIRST PATCH: change x to 2. Keep tenant isolation."),
+        tool_step(
+            "apply_patch",
+            patch="*** Begin Patch\n*** Update File: app.py\n@@\n-x = 1\n+x = 2\n*** End Patch",
+        ),
+        finish(),
+    ]
+    result, _events, client = run(
+        tmp_path,
+        steps,
+        options=RunOptions(
+            explore_implement_handoff=True,
+            wrapup_turns=2,
+            sleep=lambda _s: None,
+        ),
+    )
+    assert result.claim == "done"
+    assert result.turns_total == 7
+    assert client.tools[4] == []
+    assert len(client.tools[5]) == 7
+    assert any("Explore plan:" in str(item.get("content")) for item in client.inputs[5])
+    assert len(client.inputs[5]) < len(client.inputs[4])
+
+
+def test_handoff_off_by_default(tmp_path: Path) -> None:
+    result, _events, client = run(
+        tmp_path,
+        [read_app(), read_app(), read_app(), read_app(), finish()],
+    )
+    assert result.claim == "done"
+    assert all(len(tools) == 7 for tools in client.tools)
