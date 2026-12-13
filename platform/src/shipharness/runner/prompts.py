@@ -59,6 +59,22 @@ BUILD_IMPLEMENT_REMINDER = (
     "if blocked, call finish with claim='not_done' and explain the blocker."
 )
 
+BUILD_HANDOFF_PLAN = (
+    "Exploration checkpoint. Do NOT call tools in this turn. Write a concise, actionable "
+    "implementation handoff using what you already learned: exact files, API/service/repository "
+    "edits, tenant isolation, pagination, first patch, and any missing fact. "
+    "Write the plan now, without claiming the feature is done."
+)
+
+BUILD_HANDOFF_IMPLEMENT = (
+    "Implementation stage: exploration has finished. Use the plan and source excerpts below "
+    "to implement a minimal tenant-safe vertical slice with apply_patch. Do not repeat broad "
+    "discovery. If a critical fact is missing, read only that specific file. "
+    "For existing files use *** Update File:, not *** Add File:. Never use both for one path. "
+    "After applying code, run visible tests and repair failures. "
+    "Claim done only after implementation and verification."
+)
+
 BUILD_CONTINUE_REMINDER = (
     "The build phase is not complete, and there is still a turn available. "
     "Do not stop at a text-only planning response. If you have enough context, "

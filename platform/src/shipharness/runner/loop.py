@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import time
 from collections.abc import Callable
@@ -29,6 +30,8 @@ from shipharness.runner.pacing import GroqCallPacer, retry_after_seconds
 from shipharness.runner.prompts import (
     BUILD_CONTINUE_REMINDER,
     BUILD_IMPLEMENT_REMINDER,
+    BUILD_HANDOFF_IMPLEMENT,
+    BUILD_HANDOFF_PLAN,
     BUILD_PHASE,
     NEUTRAL_RESUME,
     REMINDER,
@@ -63,6 +66,7 @@ _T = TypeVar("_T")
 @dataclass
 class RunOptions:
     wrapup_turns: int = 3
+    explore_implement_handoff: bool = False  # opt-in, identical for both A/B arms
     max_request_tokens: int | None = None  # Cerebras configured token-aware single-request ceiling
     tool_timeout_s: int = 120
     run_timeout_s: int = 300  # agent working time only; harness work is excluded
@@ -238,10 +242,13 @@ class _Run:
 
     # -- model calls -------------------------------------------------------------------------------
 
-    def call_model(self, items: list[dict[str, Any]]) -> tuple[ModelResponse, Reservation]:
+    def call_model(
+        self, items: list[dict[str, Any]], *, tools: list[dict[str, Any]] | None = None
+    ) -> tuple[ModelResponse, Reservation]:
         """One model call. Its worst-case cost is reserved against every cap first (so a
         concurrent arm cannot spend the same room); the caller settles the reservation with the
         actual usage. A failed call releases it."""
+        active_tools = self.tools if tools is None else tools
         if self.options.max_request_tokens is not None:
             max_input = self.options.max_request_tokens - self.spec.max_output_tokens
             if max_input <= 0:
@@ -249,14 +256,14 @@ class _Run:
                     "Cerebras request budget is smaller than MAX_OUTPUT_TOKENS; "
                     "increase GROQ_MAX_REQUEST_TOKENS or lower MAX_OUTPUT_TOKENS"
                 )
-            if compact_model_context(items, self.tools, max_input_tokens=max_input):
+            if compact_model_context(items, active_tools, max_input_tokens=max_input):
                 self.emit("context_compacted", {
-                    "estimated_input_tokens": estimate_input_tokens(items, self.tools),
+                    "estimated_input_tokens": estimate_input_tokens(items, active_tools),
                     "max_input_tokens": max_input,
                 })
-            if estimate_input_tokens(items, self.tools) > max_input:
-                base_tokens = estimate_input_tokens(items[:2], self.tools)
-                total_tokens = estimate_input_tokens(items, self.tools)
+            if estimate_input_tokens(items, active_tools) > max_input:
+                base_tokens = estimate_input_tokens(items[:2], active_tools)
+                total_tokens = estimate_input_tokens(items, active_tools)
                 raise _ModelFailure(
                     "Cerebras context exceeds configured request budget after compaction: "
                     f"estimated input {total_tokens}, permitted input {max_input}; "
@@ -269,23 +276,25 @@ class _Run:
         reservation = self.cost.reserve(
             self.scope,
             self.spec.model,
-            estimate_input_tokens(items, self.tools),
+            estimate_input_tokens(items, active_tools),
             self.spec.max_output_tokens,
             service_tier=self.spec.service_tier,  # worst case at the requested tier's rates
         )
         try:
-            return self._respond(items), reservation
+            return self._respond(items, active_tools), reservation
         except BaseException:
             self.cost.release(reservation)
             raise
 
-    def _respond(self, items: list[dict[str, Any]]) -> ModelResponse:
+    def _respond(
+        self, items: list[dict[str, Any]], tools: list[dict[str, Any]]
+    ) -> ModelResponse:
         attempt = 0
         while True:
             try:
                 return self.client.respond(
                     items,
-                    self.tools,
+                    tools,
                     model=self.spec.model,
                     effort=self.spec.reasoning_effort,
                     max_output_tokens=self.spec.max_output_tokens,
@@ -487,6 +496,9 @@ class _Run:
         start_sha = git.head_sha(self.spec.workspace)
         start_tree = self.snapshot()
         items = self.base_items(phase, resume)
+        initial_items = copy.deepcopy(items)
+        handoff_requested = False
+        handoff_complete = False
         turns, text_only, wrapup_sent = 0, 0, False
         exploration_calls = 0
         implementation_started = False
@@ -495,6 +507,21 @@ class _Run:
         with self.tracer.child(f"session:{index}", "chain", turn_budget=budget, phase=phase):
             while turns < budget:
                 remaining = budget - turns
+                # Opt-in handoff: first ask for a plan without tools, then start a
+                # clean implementation transcript with relevant tool output.
+                # This still uses a normal turn and the regular cost/time caps.
+                if (
+                    self.options.explore_implement_handoff
+                    and phase == "build"
+                    and not handoff_requested
+                    and not handoff_complete
+                    and not implementation_started
+                    and turns >= 3
+                    and exploration_calls >= 4
+                    and remaining >= 3
+                ):
+                    items.append(_text_item("user", BUILD_HANDOFF_PLAN))
+                    handoff_requested = True
                 # After sustained exploration, redirect a stalled build toward an
                 # actual patch while there is still time for implementation and tests.
                 # This is advisory, fires at most once, and never bypasses tool guards.
@@ -502,6 +529,7 @@ class _Run:
                     phase == "build"
                     and not implement_reminder_sent
                     and not implementation_started
+                    and not self.options.explore_implement_handoff
                     and turns >= 3
                     and exploration_calls >= 4
                     and remaining >= 2
@@ -530,7 +558,9 @@ class _Run:
                     )
                     break
                 try:
-                    response, reservation = self.call_model(items)
+                    response, reservation = self.call_model(
+                        items, tools=[] if handoff_requested and not handoff_complete else None
+                    )
                     turns += 1
                     self.turns_total += 1
                     self.ctx.turn = turns
@@ -543,6 +573,39 @@ class _Run:
                     ended_by = "error"
                     self.fail(failure.message)
                     break
+                if handoff_requested and not handoff_complete:
+                    handoff_complete = True
+                    plan = response.text.strip()
+                    if not plan:
+                        # Do not discard exploration when the model returns no plan.
+                        items.extend(response.output_items)
+                        items.append(_text_item("user", BUILD_CONTINUE_REMINDER))
+                        continue
+                    excerpts: list[str] = []
+                    size = 0
+                    for previous in reversed(items):
+                        if previous.get("type") != "function_call_output":
+                            continue
+                        output = previous.get("output", "")
+                        if not isinstance(output, str) or not output:
+                            continue
+                        clipped = output[:2500]
+                        if size + len(clipped) > 12500:
+                            break
+                        excerpts.append(clipped)
+                        size += len(clipped)
+                        if len(excerpts) == 5:
+                            break
+                    handoff_text = (
+                        BUILD_HANDOFF_IMPLEMENT
+                        + "\n\nExplore plan:\n" + plan[:7000]
+                        + "\n\nRecent read-only tool results:\n"
+                        + "\n\n".join(reversed(excerpts))
+                    )
+                    items = copy.deepcopy(initial_items)
+                    items.append(_text_item("user", handoff_text))
+                    text_only = 0
+                    continue
                 items.extend(response.output_items)
                 calls = [i for i in response.output_items if i.get("type") == "function_call"]
                 if not calls:
