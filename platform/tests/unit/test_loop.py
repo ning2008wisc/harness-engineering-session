@@ -370,6 +370,7 @@ def test_rate_limit_with_pacer_honours_retry_after_without_short_retries(
     tmp_path: Path,
 ) -> None:
     from types import SimpleNamespace
+
     from shipharness.runner.pacing import GroqCallPacer
 
     class RateLimitedError(FakeAPIError):

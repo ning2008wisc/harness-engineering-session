@@ -15,7 +15,6 @@ from shipharness.events import EventBus
 from shipharness.harness.base import Harness, LayerContext
 from shipharness.runner import git
 from shipharness.runner.model import ModelClient, ModelResponse, classify_openai_error
-from shipharness.runner.pacing import GroqCallPacer, retry_after_seconds
 from shipharness.runner.models import (
     AgentRunResult,
     AgentRunSpec,
@@ -26,6 +25,7 @@ from shipharness.runner.models import (
     ToolCall,
     ToolResult,
 )
+from shipharness.runner.pacing import GroqCallPacer, retry_after_seconds
 from shipharness.runner.prompts import (
     BUILD_CONTINUE_REMINDER,
     BUILD_PHASE,
@@ -47,7 +47,10 @@ SETUP_COMMIT = (
 
 _ERROR_TEXT = {
     "abort_auth": "Cerebras rejected the request: check CEREBRAS_API_KEY (authentication failed).",
-    "abort_billing": "Cerebras credit or billing limit reached; verify trial balance or purchased credits.",
+    "abort_billing": (
+        "Cerebras credit or billing limit reached; "
+        "verify trial balance or purchased credits."
+    ),
     "abort_other": "Cerebras request failed",
     "retry": "Cerebras request kept failing after retries",
 }
@@ -124,7 +127,8 @@ def compact_model_context(
             output = items[idx].get("output", "")
             if isinstance(output, str) and len(output) > 800:
                 items[idx]["output"] = (
-                    output[:650] + "\n[tool output shortened to fit Cerebras configured token budget]"
+                    output[:650]
+                    + "\n[tool output shortened to fit Cerebras configured token budget]"
                 )
                 changed = True
 
@@ -257,7 +261,8 @@ class _Run:
                     f"estimated input {total_tokens}, permitted input {max_input}; "
                     f"base prompts + tool schemas estimate {base_tokens}. "
                     "If base alone exceeds the budget, increase GROQ_MAX_REQUEST_TOKENS "
-                    "only within your actual Cerebras configured token plan, or reduce the task prompt. "
+                    "only within your actual Cerebras configured token plan, "
+                    "or reduce the task prompt. "
                     "Otherwise reduce MAX_OUTPUT_TOKENS."
                 )
         reservation = self.cost.reserve(
