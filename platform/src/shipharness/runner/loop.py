@@ -502,8 +502,8 @@ class _Run:
                     phase == "build"
                     and not implement_reminder_sent
                     and not implementation_started
-                    and turns >= 6
-                    and exploration_calls >= 8
+                    and turns >= 3
+                    and exploration_calls >= 4
                     and remaining >= 2
                 ):
                     items.append(_text_item("user", BUILD_IMPLEMENT_REMINDER))
@@ -659,6 +659,12 @@ class _Run:
             for phase in self.spec.phases:
                 if self.status != "completed":
                     break
+                # The test prompt assumes the implementation is available.
+                # A failed/unclaimed build is not a valid handoff to that phase.
+                # Standalone test-only runs remain supported.
+                if phase == "test" and "build" in self.claims:
+                    if self.claims["build"] != "done":
+                        break
                 self.ctx.phase = phase
                 self.claims[phase] = "none"
                 phase_start = git.head_sha(self.spec.workspace)
