@@ -65,6 +65,9 @@ class Settings(BaseSettings):
     # None keeps the full tool history; avoid the aggressive Groq 8K TPM compactor.
     cerebras_max_request_tokens: int | None = Field(default=None, ge=1000, le=1000000)
 
+    # Local-only reviewer bypass; OFF by default for course-compatible scoring.
+    shipharness_skip_reviewer: bool = False
+
     # Run limits
     max_turns_per_session: int = 30
     explore_implement_handoff: bool = False  # EXPLORE_IMPLEMENT_HANDOFF=true to opt in

@@ -165,6 +165,7 @@ class RefereeDeps:
     tracer: Tracer = field(default_factory=NullTracer)
     reviewer: Reviewer | None = None
     grading_criteria: str = ""
+    skip_reviewer: bool = False
     mutants: list[Any] = field(default_factory=list)  # referee set only
     mutant_runner: MutantRunner | None = None
     container_paths: bool = True  # False for the UNSANDBOXED fallback (no mounts)
@@ -834,7 +835,7 @@ class Referee:
         return [test for test in safe if test in passing]
 
     def _review(self, diff: bytes, emit: Callable[[str, Any], None]) -> ReviewOutcome | None:
-        if self.deps.reviewer is None:
+        if self.deps.skip_reviewer or self.deps.reviewer is None:
             return None
         inp = ReviewInput(
             task=self.task.ticket_text,
@@ -936,7 +937,11 @@ class Referee:
             and fields["r7_ok"]
             and fields["regression_passed"] == fields["regression_total"]
         )
+        # Explicit local override: no reviewer API call, no simulated reviewer event.
+        # Keep a provenance flag so an auto-accept is never mistaken for an audit.
         verdict = review.review.verdict if review and review.review else None
+        if self.deps.skip_reviewer:
+            verdict = "accept"
         return ScoreRecord(
             run_id=run_id,
             ab_id=ab_id,
@@ -950,7 +955,11 @@ class Referee:
             claim=result.claim if result else "none",
             **fields,
             reviewer_verdict=verdict,
-            reviewer_agrees=None if verdict is None else (verdict == "accept") == referee_accepts,
+            reviewer_skipped=self.deps.skip_reviewer,
+            reviewer_agrees=(
+                None if verdict is None or self.deps.skip_reviewer
+                else (verdict == "accept") == referee_accepts
+            ),
             primary=primary,
             passed_primary=passed,
             cost_usd=result.cost_usd if result else 0.0,
