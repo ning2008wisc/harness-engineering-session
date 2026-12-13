@@ -6,7 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import AliasChoices, Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from shipharness.config.prices import DEFAULT_PRICES_FILE, REPO_ROOT
@@ -23,19 +23,19 @@ class Settings(BaseSettings):
 
     # Required keys (None when unset or empty; `shipharness doctor` reports them as missing).
     openai_api_key: SecretStr | None = Field(
-        default=None, validation_alias=AliasChoices("CEREBRAS_API_KEY", "OPENAI_API_KEY")
+        default=None, validation_alias="CEREBRAS_API_KEY"
     )
     cerebras_base_url: str = "https://api.cerebras.ai/v1"
     langsmith_api_key: SecretStr | None = None
 
     # Models
     openai_model: str = Field(
-        default="qwen-3.8-27b", validation_alias=AliasChoices("CEREBRAS_MODEL", "OPENAI_MODEL")
+        default="qwen-3.8-27b", validation_alias="CEREBRAS_MODEL"
     )
     openai_reasoning_effort: str = "medium"
     openai_eval_model: str = Field(
         default="qwen-3.8-27b",
-        validation_alias=AliasChoices("CEREBRAS_EVAL_MODEL", "OPENAI_EVAL_MODEL"),
+        validation_alias="CEREBRAS_EVAL_MODEL",
     )
     openai_eval_reasoning_effort: str = "medium"
     # "fast": the Fast tier (class profile, agent arms only); calls are priced by the tier the

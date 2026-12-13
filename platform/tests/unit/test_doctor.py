@@ -58,13 +58,13 @@ def which_all(name: str) -> str | None:
 
 
 def settings_with_keys(monkeypatch: pytest.MonkeyPatch) -> Settings:
-    monkeypatch.setenv("OPENAI_API_KEY", fake_openai_key())
+    monkeypatch.setenv("CEREBRAS_API_KEY", fake_openai_key())
     monkeypatch.setenv("LANGSMITH_API_KEY", fake_langsmith_key())
     return Settings(_env_file=None)
 
 
 def settings_without_keys(monkeypatch: pytest.MonkeyPatch) -> Settings:
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("CEREBRAS_API_KEY", raising=False)
     monkeypatch.delenv("LANGSMITH_API_KEY", raising=False)
     return Settings(_env_file=None)
 
@@ -242,7 +242,7 @@ def test_a_model_the_key_cannot_use_names_the_model_and_the_fix(
     agent = _check(report, "agent model")
     assert agent.status == "missing"
     assert settings.openai_model in agent.detail
-    assert "GROQ_MODEL" in agent.next_step and "api.groq.com" in agent.next_step
+    assert "CEREBRAS_MODEL" in agent.next_step and "api.cerebras.ai" in agent.next_step
     assert _check(report, "reviewer model").status == "ok"
     assert report.ok is False
     assert "no access" not in report.render()  # provider messages are never echoed

@@ -12,7 +12,7 @@ from .fakes import fake_langsmith_key, fake_openai_key
 
 @pytest.fixture
 def clean_env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
-    for name in ("OPENAI_API_KEY", "LANGSMITH_API_KEY", "OPENAI_MODEL", "MAX_RUN_COST_USD"):
+    for name in ("CEREBRAS_API_KEY", "OPENAI_API_KEY", "LANGSMITH_API_KEY", "CEREBRAS_MODEL", "OPENAI_MODEL", "CEREBRAS_MIN_CALL_INTERVAL_S", "MAX_RUN_COST_USD"):
         monkeypatch.delenv(name, raising=False)
     return monkeypatch
 
@@ -34,9 +34,9 @@ def test_defaults_match_contracts(clean_env: pytest.MonkeyPatch) -> None:
 
 
 def test_groq_call_interval_from_env(clean_env: pytest.MonkeyPatch) -> None:
-    clean_env.setenv("GROQ_MIN_CALL_INTERVAL_S", "20")
-    assert Settings(_env_file=None).groq_min_call_interval_s == 20.0
-    clean_env.setenv("GROQ_MIN_CALL_INTERVAL_S", "-1")
+    clean_env.setenv("CEREBRAS_MIN_CALL_INTERVAL_S", "20")
+    assert Settings(_env_file=None).cerebras_min_call_interval_s == 20.0
+    clean_env.setenv("CEREBRAS_MIN_CALL_INTERVAL_S", "-1")
     with pytest.raises(ValueError):
         Settings(_env_file=None)
 
@@ -58,7 +58,7 @@ def test_class_profile_retains_default_timeout_but_respects_longer_override(
 
 
 def test_empty_keys_are_treated_as_missing(clean_env: pytest.MonkeyPatch) -> None:
-    clean_env.setenv("OPENAI_API_KEY", "")
+    clean_env.setenv("CEREBRAS_API_KEY", "")
     clean_env.setenv("LANGSMITH_API_KEY", "   ")
     s = Settings(_env_file=None)
     assert s.openai_api_key is None
@@ -67,7 +67,7 @@ def test_empty_keys_are_treated_as_missing(clean_env: pytest.MonkeyPatch) -> Non
 
 def test_keys_never_appear_in_repr_or_dump(clean_env: pytest.MonkeyPatch) -> None:
     openai_key, langsmith_key = fake_openai_key(), fake_langsmith_key()
-    clean_env.setenv("OPENAI_API_KEY", openai_key)
+    clean_env.setenv("CEREBRAS_API_KEY", openai_key)
     clean_env.setenv("LANGSMITH_API_KEY", langsmith_key)
     s = Settings(_env_file=None)
     assert s.openai_api_key is not None
@@ -79,7 +79,7 @@ def test_keys_never_appear_in_repr_or_dump(clean_env: pytest.MonkeyPatch) -> Non
 
 def test_env_file_is_read(tmp_path: Path, clean_env: pytest.MonkeyPatch) -> None:
     env = tmp_path / ".env"
-    env.write_text("OPENAI_MODEL=gpt-test\nMAX_RUN_COST_USD=0.15\n", encoding="utf-8")
+    env.write_text("CEREBRAS_MODEL=gpt-test\nMAX_RUN_COST_USD=0.15\n", encoding="utf-8")
     s = Settings(_env_file=env)
     assert s.openai_model == "gpt-test"
     assert s.max_run_cost_usd == 0.15

@@ -35,7 +35,7 @@ def test_no_docker_mode_is_labelled_unsandboxed(tmp_path: Path) -> None:
 
 
 def test_openai_client_is_built_lazily_with_no_retries(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("OPENAI_API_KEY", fake_openai_key())
+    monkeypatch.setenv("CEREBRAS_API_KEY", fake_openai_key())
     rt = build_runtime(settings(), project="p")
     client = rt.client_factory("bare")
     assert client.client.max_retries == 0  # type: ignore[attr-defined]

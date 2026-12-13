@@ -45,10 +45,10 @@ SETUP_COMMIT = (
 )
 
 _ERROR_TEXT = {
-    "abort_auth": "OpenAI rejected the request: check OPENAI_API_KEY (authentication failed).",
-    "abort_billing": "OpenAI billing limit reached (quota or spend limit); add credit and retry.",
-    "abort_other": "OpenAI request failed",
-    "retry": "OpenAI request kept failing after retries",
+    "abort_auth": "Cerebras rejected the request: check CEREBRAS_API_KEY (authentication failed).",
+    "abort_billing": "Cerebras credit or billing limit reached; verify trial balance or purchased credits.",
+    "abort_other": "Cerebras request failed",
+    "retry": "Cerebras request kept failing after retries",
 }
 
 
