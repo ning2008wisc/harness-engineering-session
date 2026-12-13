@@ -19,7 +19,12 @@ from shipharness.runner.model import (
     tool_step,
 )
 from shipharness.runner.models import AgentRunSpec
-from shipharness.runner.prompts import NEUTRAL_RESUME, NEUTRAL_WRAPUP, REMINDER
+from shipharness.runner.prompts import (
+    BUILD_CONTINUE_REMINDER,
+    NEUTRAL_RESUME,
+    NEUTRAL_WRAPUP,
+    REMINDER,
+)
 from shipharness.sandbox import FakeSandbox
 from shipharness.tracing import NullTracer
 
@@ -111,16 +116,46 @@ def test_finish_done_completes_the_run(tmp_path: Path) -> None:
     ]
 
 
-def test_text_only_twice_sends_one_reminder_then_claims_none(tmp_path: Path) -> None:
-    result, _events, client = run(tmp_path, [text_step("thinking"), text_step("still thinking")])
+def test_build_text_only_three_times_sends_one_extra_reminder_then_stops(
+    tmp_path: Path,
+) -> None:
+    result, _events, client = run(
+        tmp_path, [text_step("thinking"), text_step("still thinking"), text_step("no action")]
+    )
     assert result.claim == "none"
-    reminders = [
-        item
-        for item in client.inputs[-1]
-        if item.get("role") == "user" and REMINDER in str(item.get("content"))
-    ]
-    assert len(reminders) == 1
+    assert result.turns_total == 3
     assert result.sessions[-1].ended_by == "no_tool_call"
+    assert len(client.inputs) == 3
+    assert any(REMINDER in str(item.get("content")) for item in client.inputs[1])
+    assert any(
+        BUILD_CONTINUE_REMINDER in str(item.get("content"))
+        for item in client.inputs[2]
+    )
+
+
+def test_build_recovers_with_tool_after_second_text_reply(tmp_path: Path) -> None:
+    result, _events, client = run(
+        tmp_path,
+        [text_step("thinking"), text_step("need to plan"), read_app(), finish()],
+    )
+    assert result.status == "completed"
+    assert result.claim == "done"
+    assert result.turns_total == 4
+    assert result.sessions[0].ended_by == "claim_done"
+    assert any(
+        BUILD_CONTINUE_REMINDER in str(item.get("content"))
+        for item in client.inputs[2]
+    )
+
+
+def test_test_phase_retains_two_text_only_limit(tmp_path: Path) -> None:
+    result, _events, client = run(
+        tmp_path, [text_step("thinking"), text_step("stopping")],
+        phases=("test",),
+    )
+    assert result.sessions[0].ended_by == "no_tool_call"
+    assert result.turns_total == 2
+    assert len(client.inputs) == 2
 
 
 def test_session_budget_stops_and_resumes_with_fresh_context(tmp_path: Path) -> None:
@@ -582,7 +617,7 @@ def test_text_only_end_after_a_rejected_done_records_claim_none(tmp_path: Path) 
         def on_claim_done(self, ctx: LayerContext) -> HarnessDecision | None:
             return HarnessDecision(kind="gate_fail", layer="verify", message="R1 fails")
 
-    steps = [finish(), text_step("hmm"), text_step("hmm")]
+    steps = [finish(), text_step("hmm"), text_step("hmm"), text_step("still stuck")]
     result, _events, _ = run(tmp_path, steps, harness=Harness([Gate()]))
     assert result.claims == {"build": "none"}
     assert result.claim == "none"

@@ -27,6 +27,7 @@ from shipharness.runner.models import (
     ToolResult,
 )
 from shipharness.runner.prompts import (
+    BUILD_CONTINUE_REMINDER,
     BUILD_PHASE,
     NEUTRAL_RESUME,
     REMINDER,
@@ -520,11 +521,20 @@ class _Run:
                 calls = [i for i in response.output_items if i.get("type") == "function_call"]
                 if not calls:
                     text_only += 1
-                    if text_only >= 2:
+                    # Build agents sometimes answer with prose after exploring code.
+                    # Give one extra, action-oriented chance before ending the phase.
+                    # Test keeps its original two-text-only limit. Both still honor
+                    # the turn budget, timeout and cost caps.
+                    no_tool_limit = 3 if phase == "build" else 2
+                    if text_only >= no_tool_limit:
                         ended_by, self.claim = "no_tool_call", "none"
                         self.claims[phase] = "none"
                         break
-                    items.append(_text_item("user", REMINDER))
+                    reminder = (
+                        BUILD_CONTINUE_REMINDER if phase == "build" and text_only == 2
+                        else REMINDER
+                    )
+                    items.append(_text_item("user", reminder))
                     continue
                 text_only = 0
                 end = self.process_calls(calls, items, phase)
