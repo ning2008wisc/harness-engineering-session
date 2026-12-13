@@ -69,10 +69,23 @@ BUILD_HANDOFF_PLAN = (
 BUILD_HANDOFF_IMPLEMENT = (
     "Implementation stage: exploration has finished. Use the plan and source excerpts below "
     "to implement a minimal tenant-safe vertical slice with apply_patch. Do not repeat broad "
-    "discovery. If a critical fact is missing, read only that specific file. "
+    "discovery. If a critical fact is missing, read only that specific file (two reads maximum). "
     "For existing files use *** Update File:, not *** Add File:. Never use both for one path. "
     "After applying code, run visible tests and repair failures. "
     "Claim done only after implementation and verification."
+)
+
+BUILD_HANDOFF_RETRY = (
+    "The previous implementation response exhausted the output token budget without a tool "
+    "call. Do not spend another entire response thinking. Use apply_patch to implement the "
+    "smallest safe change, or finish with claim='not_done' if blocked."
+)
+
+BUILD_HANDOFF_REPAIR = (
+    "An automatic syntax or visible-test check failed. Repair the concrete failure using "
+    "apply_patch; preserve tenant isolation and the required API behavior. The existing "
+    "changes remain in the workspace, so make an incremental correction, not a fresh patch. "
+    "Two repair attempts are allowed before this session stops."
 )
 
 BUILD_CONTINUE_REMINDER = (
