@@ -767,6 +767,30 @@ class _RepoSandbox(FakeSandbox):
         return ExecResult(exit_code=0, output="", duration_ms=1)
 
 
+class _PatchApplyingSandbox(_RepoSandbox):
+    """Execute git apply for real while keeping other sandbox calls simulated."""
+
+    def exec(self, command: str, timeout_s: int):  # type: ignore[no-untyped-def]
+        if command.startswith("git apply "):
+            import os
+            import subprocess
+
+            from shipharness.sandbox import ExecResult
+
+            self.commands.append(command)
+            env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+            done = subprocess.run(
+                command, cwd=self.ws, shell=True, capture_output=True, env=env,
+                timeout=timeout_s,
+            )
+            return ExecResult(
+                exit_code=done.returncode,
+                output=(done.stdout + done.stderr).decode(errors="replace"),
+                duration_ms=1,
+            )
+        return super().exec(command, timeout_s)
+
+
 class _Placer(BaseLayer):
     name = "instructions"
 
@@ -1382,7 +1406,7 @@ def test_handoff_refreshes_changed_production_file(tmp_path: Path) -> None:
     log = tmp_path / "events.jsonl"
     with EventBus(log, ab_id="ab-1") as bus:
         result = run_agent(
-            spec(tmp_path, workspace=ws), Harness([]), _RepoSandbox(ws), bus, tracker,
+            spec(tmp_path, workspace=ws), Harness([]), _PatchApplyingSandbox(ws), bus, tracker,
             NullTracer(), client,
             RunOptions(explore_implement_handoff=True, sleep=lambda _s: None),
         )
@@ -1421,7 +1445,7 @@ def test_handoff_refreshes_current_file_after_stale_patch(tmp_path: Path) -> Non
     )
     with EventBus(tmp_path / "events.jsonl", ab_id="ab-1") as bus:
         result = run_agent(
-            spec(tmp_path, workspace=ws), Harness([]), _RepoSandbox(ws), bus, tracker,
+            spec(tmp_path, workspace=ws), Harness([]), _PatchApplyingSandbox(ws), bus, tracker,
             NullTracer(), client,
             RunOptions(explore_implement_handoff=True, sleep=lambda _s: None),
         )
