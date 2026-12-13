@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import shlex
 import time
 from collections.abc import Callable
@@ -504,7 +505,7 @@ class _Run:
         handoff_complete = False
         handoff_active = False
         patch_applied = False
-        post_handoff_reads = [2]
+        post_handoff_reads = [6]
         failed_validations = 0
         validated_patch = False
         turns, text_only, wrapup_sent = 0, 0, False
@@ -604,26 +605,31 @@ class _Run:
                         items.extend(response.output_items)
                         items.append(_text_item("user", BUILD_CONTINUE_REMINDER))
                         continue
-                    excerpts: list[str] = []
-                    size = 0
+                    # Prioritize source files named in the plan, rather than the
+                    # latest five (often irrelevant) discovery results. Focused
+                    # reads use the ordinary guarded tool path, not host IO or shell.
+                    excerpts = self.handoff_source_excerpts(plan, index, turns)
+                    size = sum(len(output) for output in excerpts)
+                    seen = set(excerpts)
                     for previous in reversed(items):
                         if previous.get("type") != "function_call_output":
                             continue
                         output = previous.get("output", "")
                         if not isinstance(output, str) or not output:
                             continue
-                        clipped = output[:2500]
-                        if size + len(clipped) > 12500:
-                            break
+                        clipped = output[:2000]
+                        if clipped in seen or size + len(clipped) > 12500:
+                            continue
                         excerpts.append(clipped)
+                        seen.add(clipped)
                         size += len(clipped)
-                        if len(excerpts) == 5:
+                        if len(excerpts) >= 6:
                             break
                     handoff_text = (
                         BUILD_HANDOFF_IMPLEMENT
                         + "\n\nExplore plan:\n" + plan[:7000]
-                        + "\n\nRecent read-only tool results:\n"
-                        + "\n\n".join(reversed(excerpts))
+                        + "\n\nPriority API/service/repository source and other context:\n"
+                        + "\n\n".join(excerpts)
                     )
                     items = copy.deepcopy(initial_items)
                     items.append(_text_item("user", handoff_text))
@@ -711,10 +717,14 @@ class _Run:
                             items.append(
                                 _text_item(
                                     "user",
-                                    "Automatic checks passed. If the feature is now complete, "
-                                    "call finish(claim='done'); if requirements remain, "
-                                    "apply_patch only the needed changes. Do not reopen "
-                                    "broad exploration.",
+                                    "Automatic syntax and visible tests passed, but this is "
+                                    "not proof that the ticket is complete. Compare the "
+                                    "implementation against the remaining API behavior, "
+                                    "tenant-isolation, pagination and error requirements. "
+                                    "If complete, call finish(claim='done') with evidence; "
+                                    "otherwise use targeted read_file (if available) and "
+                                    "apply_patch only for missing functionality. Do not "
+                                    "resume broad exploration.",
                                 )
                             )
                         else:
@@ -745,6 +755,44 @@ class _Run:
         )
         self.harness_work("session end", lambda: self.harness.on_session_end(self.ctx, result), [])
         return result
+
+    def handoff_source_excerpts(
+        self, plan: str, index: int, turn: int
+    ) -> list[str]:
+        """Fetch up to three plan-named source files through the normal guarded tools.
+
+        Only API/service/repository Python modules are eligible for automatic reads.
+        The agent may still use six focused read_file calls after handoff.
+        """
+        matches = re.findall(
+            r"(?<![\\w./-])app/(?:api|services|repositories)/[A-Za-z_][\\w-]*\\.py",
+            plan,
+        )
+        selected: list[str] = []
+        for layer in ("api", "services", "repositories"):
+            for path in matches:
+                if path.startswith(f"app/{layer}/") and path not in selected:
+                    selected.append(path)
+                    break
+        excerpts: list[str] = []
+        for number, path in enumerate(selected):
+            call_id = f"handoff_source_{index}_{turn}_{number}"
+            call = {
+                "type": "function_call",
+                "call_id": call_id,
+                "name": "read_file",
+                "arguments": json.dumps(
+                    {"path": path, "start_line": 1, "max_lines": 180}
+                ),
+            }
+            outputs: list[tuple[ToolCall | None, ToolResult]] = []
+            # Do not splice unmatched tool-call/result pairs into the fresh
+            # model transcript. Give the agent only the successful source text.
+            self.process_calls([call], [], "build", results=outputs)
+            result = outputs[0][1]
+            if result.ok:
+                excerpts.append(result.output[:3200])
+        return excerpts
 
     def process_calls(
         self,
@@ -791,7 +839,7 @@ class _Run:
                     ok=False,
                     output=(
                         "Implement stage: shell commands and tests are unavailable "
-                        "until an apply_patch succeeds; use the two permitted "
+                        "until an apply_patch succeeds; use the six permitted "
                         "read_file calls if necessary, then apply_patch or finish not_done."
                     ),
                 )

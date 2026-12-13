@@ -1012,7 +1012,7 @@ def test_handoff_limits_additional_reads(tmp_path: Path) -> None:
     steps = [
         read_app(), read_app(), read_app(), read_app(),
         text_step("FILES: app.py. Need to implement x."),
-        read_app(), read_app(), read_app(),
+        *[read_app() for _ in range(7)],
         finish("not_done", "not enough context"),
     ]
     result, events, client = run(
@@ -1025,8 +1025,9 @@ def test_handoff_limits_additional_reads(tmp_path: Path) -> None:
     )
     assert result.claim == "not_done"
     assert "read_file" in [tool["name"] for tool in client.tools[5]]
-    assert "read_file" not in [tool["name"] for tool in client.tools[7]]
-    assert "search" not in [tool["name"] for tool in client.tools[7]]
+    assert "read_file" in [tool["name"] for tool in client.tools[10]]
+    assert "read_file" not in [tool["name"] for tool in client.tools[11]]
+    assert "search" not in [tool["name"] for tool in client.tools[11]]
     errors = [
         event.data["output_excerpt"]
         for event in events
@@ -1191,3 +1192,62 @@ def test_handoff_blocks_shell_even_after_successful_patch(tmp_path: Path) -> Non
     validations = [event for event in events if event.type == "build_patch_validation"]
     assert len(validations) == 1
     assert validations[0].data["passed"] is True
+
+
+def test_handoff_prioritizes_three_source_layers(tmp_path: Path) -> None:
+    ws = _git_repo(tmp_path)
+    for layer in ("api", "services", "repositories"):
+        dest = ws / "app" / layer / "issues.py"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(f"# unique {layer} issue implementation\n", encoding="utf-8")
+    plan = (
+        "Implement app/repositories/issues.py, app/services/issues.py, "
+        "app/api/issues.py. Preserve tenant isolation."
+    )
+    client = ScriptedModelClient([
+        read_app(), read_app(), read_app(), read_app(),
+        text_step(plan),
+        finish("not_done", "still needs code"),
+    ])
+    tracker = CostTracker(
+        PRICES, Caps(0.2, 0.04, 2.5, 2.5, 25.0), tmp_path / "ledger.jsonl", "test"
+    )
+    with EventBus(tmp_path / "events.jsonl", ab_id="ab-1") as bus:
+        result = run_agent(
+            spec(tmp_path, workspace=ws), Harness([]), _RepoSandbox(ws), bus, tracker,
+            NullTracer(), client,
+            RunOptions(explore_implement_handoff=True, sleep=lambda _s: None),
+        )
+    assert result.claim == "not_done"
+    prompt = str(client.inputs[5][-1]["content"])
+    for layer in ("api", "services", "repositories"):
+        assert f"unique {layer} issue implementation" in prompt
+    assert prompt.index("unique api") < prompt.index("unique services")
+    assert prompt.index("unique services") < prompt.index("unique repositories")
+
+
+def test_handoff_validation_pass_prompts_requirement_check(tmp_path: Path) -> None:
+    ws = _git_repo(tmp_path)
+    client = ScriptedModelClient([
+        read_app(), read_app(), read_app(), read_app(),
+        text_step("FILES: app.py. Implement x = 2."),
+        tool_step(
+            "apply_patch",
+            patch="*** Begin Patch\n*** Update File: app.py\n@@\n-x = 1\n+x = 2\n*** End Patch",
+        ),
+        finish(),
+    ])
+    tracker = CostTracker(
+        PRICES, Caps(0.2, 0.04, 2.5, 2.5, 25.0), tmp_path / "ledger.jsonl", "test"
+    )
+    with EventBus(tmp_path / "events.jsonl", ab_id="ab-1") as bus:
+        result = run_agent(
+            spec(tmp_path, workspace=ws), Harness([]), _RepoSandbox(ws), bus, tracker,
+            NullTracer(), client,
+            RunOptions(explore_implement_handoff=True, sleep=lambda _s: None),
+        )
+    assert result.claim == "done"
+    prompt = str(client.inputs[6])
+    assert "not proof that the ticket is complete" in prompt
+    assert "Compare the implementation against" in prompt
+    assert "finish(claim='done')" in prompt

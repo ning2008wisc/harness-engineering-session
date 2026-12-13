@@ -69,13 +69,16 @@ BUILD_HANDOFF_PLAN = (
 BUILD_HANDOFF_IMPLEMENT = (
     "Implementation stage: exploration has finished. Use the plan and source excerpts below "
     "to implement a minimal tenant-safe vertical slice with apply_patch. Do not repeat broad "
-    "discovery. If a critical fact is missing, read only that specific file (two reads maximum). "
+    "discovery. If a critical fact is missing, read only that specific file (six reads maximum). "
     "For existing files use *** Update File:, not *** Add File:. Never use both for one path. "
     "The shell tool 'run' is unavailable throughout Implement and Repair; "
     "do not use cat/sed/tail substitutes for read_file. "
     "Syntax and visible tests run automatically after each successful patch. "
-    "After applying code, run visible tests and repair failures. "
-    "Claim done only after implementation and verification."
+    "After each patch, review the remaining ticket requirements, including "
+    "tenant isolation, filters, pagination and error behavior. Automatic tests "
+    "are necessary but not sufficient; if the feature is complete, finish done "
+    "with a concise implementation and verification summary; otherwise apply "
+    "a focused repair. Never claim done merely because syntax checks pass."
 )
 
 BUILD_HANDOFF_RETRY = (
