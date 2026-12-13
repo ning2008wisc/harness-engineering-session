@@ -51,6 +51,10 @@ class DoctorProbes(Protocol):
     def langsmith(self, settings: Settings) -> None: ...
 
 
+class ModelNotListed(Exception):
+    """Authenticated Groq model list does not contain the requested model."""
+
+
 class KeyRejected(Exception):
     """The service answered 401 or 403 for the configured key."""
 
@@ -90,9 +94,10 @@ class RealProbes:
         self._openai_client(settings).models.list()
 
     def openai_model(self, settings: Settings, model: str) -> None:
-        """GET /v1/models/{model}: answers 404 when the key's organization cannot use the model.
-        Free, like the key check: no completion call, no tokens."""
-        self._openai_client(settings).models.retrieve(model)
+        """Check the authenticated /models listing without spending inference tokens."""
+        listing = self._openai_client(settings).models.list()
+        if model not in {item.id for item in listing.data}:
+            raise ModelNotListed(model)
 
     def langsmith(self, settings: Settings) -> None:
         """GET /api/v1/sessions?limit=1 and check the status code directly: an invalid key gives
@@ -160,9 +165,8 @@ def _key_check(
 
 
 MODEL_FIX = (
-    "use the OpenAI key from the program's email if you received one;\n"
-    "      otherwise create your own key on the Build tier (setup/README.md),\n"
-    "      put it in .env, and run make doctor again"
+    "check https://api.groq.com/openai/v1/models and Groq project permissions; "
+    "configure GROQ_MODEL and GROQ_EVAL_MODEL in .env"
 )
 
 
@@ -173,14 +177,14 @@ def _model_check(name: str, model: str, probe: Callable[[], None]) -> DoctorChec
     except Exception as exc:  # noqa: BLE001 - every failure is classified and reported
         exc_name = type(exc).__name__
         code = getattr(exc, "status_code", None)
-        if code in (401, 403, 404) or exc_name in {"NotFoundError", "PermissionDeniedError"}:
+        if code in (401, 403, 404) or exc_name in {"NotFoundError", "PermissionDeniedError", "ModelNotListed"}:
             return DoctorCheck(
                 name=name,
                 status="missing",
                 detail=f"{model} not available to this key ({exc_name}, status {code or 'n/a'})",
                 next_step=MODEL_FIX,
             )
-        status, detail = _classify(exc, "OpenAI")
+        status, detail = _classify(exc, "Groq")
         step = "check your network connection and retry" if status == "unreachable" else MODEL_FIX
         return DoctorCheck(name=name, status=status, detail=f"{model}: {detail}", next_step=step)
     return DoctorCheck(name=name, status="ok", detail=f"{model} accepted")
