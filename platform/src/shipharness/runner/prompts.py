@@ -70,6 +70,8 @@ BUILD_HANDOFF_IMPLEMENT = (
     "Implementation stage: exploration has finished. Use the plan and source excerpts below "
     "to implement a minimal tenant-safe vertical slice with apply_patch. Do not repeat broad "
     "discovery. If a critical fact is missing, read only that specific file (six reads maximum). "
+    "Call apply_patch as a tool, not as prose. Provide a non-empty patch that changes "
+    "real source lines; do not send no-op patches or unrelated edits to database models. "
     "For existing files use *** Update File:, not *** Add File:. Never use both for one path. "
     "The shell tool 'run' is unavailable throughout Implement and Repair; "
     "do not use cat/sed/tail substitutes for read_file. "

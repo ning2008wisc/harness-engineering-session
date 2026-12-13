@@ -507,6 +507,7 @@ class _Run:
         patch_applied = False
         post_handoff_reads = [6]
         failed_validations = 0
+        rejected_patches = 0
         validated_patch = False
         turns, text_only, wrapup_sent = 0, 0, False
         exploration_calls = 0
@@ -684,6 +685,33 @@ class _Run:
                     ended_by = end
                     break
                 if handoff_active and phase == "build":
+                    rejected = [
+                        outcome for call, outcome in results
+                        if call is not None
+                        and call.name == "apply_patch"
+                        and not outcome.ok
+                    ]
+                    if rejected:
+                        rejected_patches += len(rejected)
+                        if rejected_patches >= 4:
+                            self.claim_summary = (
+                                "Four malformed or no-op patch attempts; last error: "
+                                + rejected[-1].output[:300]
+                            )
+                            ended_by = "no_tool_call"
+                            break
+                        items.append(
+                            _text_item(
+                                "user",
+                                "Patch was rejected: "
+                                + rejected[-1].output[:700]
+                                + "\nSend a REAL apply_patch tool call with a non-empty "
+                                "*** Update File section and changes to the current file. "
+                                "Do not put 'apply_patch' in prose, and do not submit "
+                                "no-op or whitespace-only patches. If unsure, use a "
+                                "remaining targeted read_file call.",
+                            )
+                        )
                     patches = [
                         call for call, outcome in results
                         if call is not None
@@ -692,6 +720,7 @@ class _Run:
                         and "REVERTED:" not in outcome.output
                     ]
                     if patches:
+                        rejected_patches = 0
                         patch_applied = True
                         passed, detail = self.validate_build_patch(items, patches, index, turns)
                         self.emit(
