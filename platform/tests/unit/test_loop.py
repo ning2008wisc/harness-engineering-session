@@ -1251,3 +1251,32 @@ def test_handoff_validation_pass_prompts_requirement_check(tmp_path: Path) -> No
     assert "not proof that the ticket is complete" in prompt
     assert "Compare the implementation against" in prompt
     assert "finish(claim='done')" in prompt
+
+
+def test_handoff_rejected_patches_end_before_wasting_all_turns(tmp_path: Path) -> None:
+    bad_patch = tool_step("apply_patch", patch="*** Begin Patch\n*** End Patch")
+    steps = [
+        read_app(), read_app(), read_app(), read_app(),
+        text_step("FILES: app.py. Implement x = 2."),
+        bad_patch, bad_patch, bad_patch, bad_patch,
+    ]
+    result, events, client = run(
+        tmp_path,
+        steps,
+        options=RunOptions(
+            explore_implement_handoff=True, wrapup_turns=2, sleep=lambda _s: None
+        ),
+        session_budget=[20],
+    )
+    assert result.sessions[-1].ended_by == "no_tool_call"
+    assert result.turns_total == 9
+    assert "Four malformed or no-op patch attempts" in result.claim_summary
+    assert any(
+        "Send a REAL apply_patch tool call" in str(item.get("content"))
+        for item in client.inputs[6]
+    )
+    assert "run" not in [tool["name"] for tool in client.tools[6]]
+    assert sum(
+        event.type == "tool_call" and event.data["name"] == "apply_patch"
+        for event in events
+    ) == 4
