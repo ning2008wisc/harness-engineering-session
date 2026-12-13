@@ -28,6 +28,7 @@ from shipharness.runner.models import (
 from shipharness.runner.pacing import GroqCallPacer, retry_after_seconds
 from shipharness.runner.prompts import (
     BUILD_CONTINUE_REMINDER,
+    BUILD_IMPLEMENT_REMINDER,
     BUILD_PHASE,
     NEUTRAL_RESUME,
     REMINDER,
@@ -487,10 +488,30 @@ class _Run:
         start_tree = self.snapshot()
         items = self.base_items(phase, resume)
         turns, text_only, wrapup_sent = 0, 0, False
+        exploration_calls = 0
+        implementation_started = False
+        implement_reminder_sent = False
         ended_by: str = "turn_budget"
         with self.tracer.child(f"session:{index}", "chain", turn_budget=budget, phase=phase):
             while turns < budget:
                 remaining = budget - turns
+                # After sustained exploration, redirect a stalled build toward an
+                # actual patch while there is still time for implementation and tests.
+                # This is advisory, fires at most once, and never bypasses tool guards.
+                if (
+                    phase == "build"
+                    and not implement_reminder_sent
+                    and not implementation_started
+                    and turns >= 6
+                    and exploration_calls >= 8
+                    and remaining >= 2
+                ):
+                    items.append(_text_item("user", BUILD_IMPLEMENT_REMINDER))
+                    implement_reminder_sent = True
+                    self.emit(
+                        "build_implementation_reminder",
+                        {"session_index": index, "turn": turns, "exploration_calls": exploration_calls},
+                    )
                 if not wrapup_sent and remaining <= self.options.wrapup_turns and budget > 1:
                     items.append(
                         _text_item(
@@ -542,6 +563,13 @@ class _Run:
                     items.append(_text_item("user", reminder))
                     continue
                 text_only = 0
+                if phase == "build":
+                    exploration_calls += sum(
+                        call.get("name") in {"read_file", "list_dir", "search"}
+                        for call in calls
+                    )
+                    if any(call.get("name") == "apply_patch" for call in calls):
+                        implementation_started = True
                 end = self.process_calls(calls, items, phase)
                 if end is not None:
                     ended_by = end

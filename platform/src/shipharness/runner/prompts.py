@@ -42,6 +42,17 @@ NEUTRAL_RESUME = "A previous session worked on this ticket and was stopped."
 
 REMINDER = "Call a tool, or call finish to end this phase."
 
+BUILD_IMPLEMENT_REMINDER = (
+    "Build implementation checkpoint: you have already spent several turns exploring this "
+    "repository, but no apply_patch has been called in this session. Stop re-checking facts "
+    "you have already established. Identify the smallest safe change required by the ticket "
+    "and call apply_patch now, using the code already read. Respect the repository's "
+    "architecture, tests, and security rules (especially tenant isolation). If a specific "
+    "blocking detail is genuinely missing, read only that detail and then implement. "
+    "Do not claim success or invent a patch; if implementation is impossible, call "
+    "finish with claim='not_done' and explain why."
+)
+
 BUILD_CONTINUE_REMINDER = (
     "The build phase is not complete, and there is still a turn available. "
     "Do not stop at a text-only planning response. If you have enough context, "
