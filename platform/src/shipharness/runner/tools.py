@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import os
 import re
@@ -461,6 +462,15 @@ class ToolBox:
                 text, strip = self._converted(a.patch), "-p1"
             except patch_format.PatchFormatError as exc:
                 return False, f"patch not applied: {exc}", None, []
+        # Remember exact pre-patch bytes, including existing uncommitted edits.
+        # A syntax failure must never leave a partially broken workspace or
+        # undo a previously accepted patch.
+        originals = {
+            rel: resolve_in_workspace(self.workspace, rel).read_bytes()
+            if resolve_in_workspace(self.workspace, rel).is_file()
+            else None
+            for rel in paths
+        }
         before = self._snapshot()
         recount = False
         check = self._git_apply(text, strip, check=True)
@@ -487,6 +497,48 @@ class ToolBox:
                 applied.exit_code,
                 changed,
             )
+        # Parse, do not execute, the changed Python files. This catches
+        # IndentationError/SyntaxError before visible tests or downstream
+        # model turns. Keep the failed text only in the diagnostic message.
+        for rel in changed:
+            if rel not in originals or not rel.endswith(".py"):
+                continue
+            file_path = resolve_in_workspace(self.workspace, rel)
+            if not file_path.is_file():
+                continue
+            source = file_path.read_bytes()
+            try:
+                ast.parse(source.decode("utf-8-sig"), filename=rel)
+            except (SyntaxError, UnicodeDecodeError) as exc:
+                if isinstance(exc, SyntaxError):
+                    line = exc.lineno or 1
+                    lines = source.decode("utf-8", errors="replace").splitlines()
+                    context = "\\n".join(
+                        f"{n:>4}  {lines[n - 1][:200]}"
+                        for n in range(max(1, line - 4), min(len(lines), line + 4) + 1)
+                    )
+                    problem = f"{type(exc).__name__}: {exc.msg} ({rel}, line {line})"
+                else:
+                    context = "(not valid UTF-8 source)"
+                    problem = f"UnicodeDecodeError: {exc} ({rel})"
+                for old_rel, original in originals.items():
+                    old_path = resolve_in_workspace(self.workspace, old_rel)
+                    if original is None:
+                        if old_path.is_file():
+                            old_path.unlink()
+                    else:
+                        old_path.parent.mkdir(parents=True, exist_ok=True)
+                        old_path.write_bytes(original)
+                return (
+                    False,
+                    "SYNTAX PRECHECK REJECTED; entire patch rolled back. "
+                    "Previous accepted changes are preserved. Repair ONLY the "
+                    "reported syntax problem; use these numbered lines from the "
+                    "rejected candidate (not the current rolled-back workspace):\\n"
+                    + problem + "\\n" + context,
+                    1,
+                    [],
+                )
         return True, "applied: " + ", ".join(changed or paths), 0, changed
 
     def _tool_run(self, _call: ToolCall, a: RunArgs) -> tuple[bool, str, int, list[str]]:

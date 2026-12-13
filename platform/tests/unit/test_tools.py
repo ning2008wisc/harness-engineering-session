@@ -407,3 +407,60 @@ def test_run_tool_caps_the_agent_timeout_at_the_tool_limit(tmp_path: Path) -> No
     toolbox = box(repo, sandbox=Recording())
     toolbox.execute(call("run", command="pytest -q", timeout_s=99999))
     assert seen == [toolbox.tool_timeout_s]
+
+
+
+def test_patch_syntax_precheck_rolls_back_and_shows_numbered_context(
+    repo: Path, local_sandbox: LocalSandbox,
+) -> None:
+    original = (repo / "app/main.py").read_bytes()
+    patch = (
+        "*** Begin Patch\n*** Update File: app/main.py\n@@\n"
+        "-    return a + b\n+     return a + b\n"
+        "*** End Patch"
+    )
+    result = box(repo, sandbox=local_sandbox).execute(call("apply_patch", patch=patch))
+    assert not result.ok
+    assert "SYNTAX PRECHECK REJECTED" in result.output
+    assert "IndentationError" in result.output
+    assert "line 2" in result.output
+    assert "   2  " in result.output
+    assert (repo / "app/main.py").read_bytes() == original
+    assert result.files_changed == []
+
+
+def test_patch_syntax_precheck_restores_all_files_and_previous_edits(
+    repo: Path, local_sandbox: LocalSandbox,
+) -> None:
+    main = repo / "app/main.py"
+    main.write_text("def add(a, b):\n    return a + b + 1\n", encoding="utf-8")
+    valid_previous = main.read_bytes()
+    readme = repo / "README.md"
+    previous_readme = readme.read_bytes()
+    patch = (
+        "*** Begin Patch\n*** Update File: app/main.py\n@@\n"
+        "-    return a + b + 1\n+    return a + b + 2\n"
+        "*** Update File: README.md\n@@\n-hello\n+changed\n"
+        "*** Add File: app/broken.py\n+def broken():\n+  x = 2\n"
+        "+ y = 3\n*** End Patch"
+    )
+    result = box(repo, sandbox=local_sandbox).execute(call("apply_patch", patch=patch))
+    assert not result.ok, result.output
+    assert "SYNTAX PRECHECK REJECTED" in result.output
+    assert main.read_bytes() == valid_previous
+    assert readme.read_bytes() == previous_readme
+    assert not (repo / "app/broken.py").exists()
+
+
+def test_patch_syntax_precheck_accepts_valid_python(
+    repo: Path, local_sandbox: LocalSandbox,
+) -> None:
+    result = box(repo, sandbox=local_sandbox).execute(call(
+        "apply_patch",
+        patch=(
+            "*** Begin Patch\n*** Update File: app/main.py\n@@\n"
+            "-    return a + b\n+    return a + b + 2\n*** End Patch"
+        ),
+    ))
+    assert result.ok, result.output
+    assert "+ 2" in (repo / "app/main.py").read_text(encoding="utf-8")
