@@ -73,3 +73,5 @@ Provider / model support is documented at:
 - https://inference-docs.cerebras.ai/capabilities/tool-use
 - https://inference-docs.cerebras.ai/capabilities/structured-outputs
 - https://inference-docs.cerebras.ai/support/rate-limits
+
+The Pydantic credential field is named `cerebras_api_key` so an old provider-specific secret cannot be picked up through field-name fallback.
