@@ -231,6 +231,33 @@ def test_rate_limit_is_retried_with_backoff(tmp_path: Path) -> None:
     assert sleeps == [1.0, 2.0]
 
 
+def test_retry_exhaustion_reports_status_and_type_without_leaking_message(
+    tmp_path: Path,
+) -> None:
+    secret = "gsk_secret_should_never_be_logged"
+    failures = [Step(error=FakeAPIError(429, message=secret)) for _ in range(3)]
+    result, events, _ = run(tmp_path, failures)
+    assert result.status == "ERROR"
+    assert result.error is not None
+    assert "FakeAPIError" in result.error
+    assert "status 429" in result.error
+    assert "attempts 3" in result.error
+    assert secret not in result.error
+    assert secret not in (tmp_path / "events.jsonl").read_text(encoding="utf-8")
+    assert types(events)[-1] == "run_end"
+
+
+def test_server_error_exhaustion_reports_500_without_raw_error(
+    tmp_path: Path,
+) -> None:
+    failures = [Step(error=FakeAPIError(500, message="private request body")) for _ in range(3)]
+    result, _events, _ = run(tmp_path, failures)
+    assert result.status == "ERROR"
+    assert result.error is not None
+    assert "status 500" in result.error
+    assert "private request body" not in result.error
+
+
 def test_auth_error_ends_with_error_naming_the_variable_not_the_key(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
