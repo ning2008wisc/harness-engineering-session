@@ -978,7 +978,7 @@ def test_optional_explore_implement_handoff_uses_fresh_transcript(tmp_path: Path
             "apply_patch",
             patch="*** Begin Patch\n*** Update File: app.py\n@@\n-x = 1\n+x = 2\n*** End Patch",
         ),
-        finish(),
+        finish("not_done", "patch not applied in fake workspace"),
     ]
     result, _events, client = run(
         tmp_path,
@@ -989,7 +989,7 @@ def test_optional_explore_implement_handoff_uses_fresh_transcript(tmp_path: Path
             sleep=lambda _s: None,
         ),
     )
-    assert result.claim == "done"
+    assert result.claim == "not_done"
     assert result.turns_total == 7
     assert client.tools[4] == []
     assert len(client.tools[5]) == 7

@@ -505,6 +505,7 @@ class _Run:
         handoff_active = False
         post_handoff_reads = [2]
         failed_validations = 0
+        validated_patch = False
         turns, text_only, wrapup_sent = 0, 0, False
         exploration_calls = 0
         implementation_started = False
@@ -663,11 +664,8 @@ class _Run:
                     items,
                     phase,
                     results=results,
-                    exploration_quota=(
-                        post_handoff_reads
-                        if handoff_active
-                        else None
-                    ),
+                    exploration_quota=post_handoff_reads if handoff_active else None,
+                    require_validation=handoff_active and not validated_patch,
                 )
                 if end is not None:
                     ended_by = end
@@ -682,7 +680,10 @@ class _Run:
                     ]
                     if patches:
                         passed, detail = self.validate_build_patch(items, patches, index, turns)
-                        if not passed:
+                        if passed:
+                            validated_patch = True
+                        else:
+                            validated_patch = False
                             failed_validations += 1
                             if failed_validations > 2:
                                 self.claim_summary = (
@@ -718,6 +719,7 @@ class _Run:
         *,
         results: list[tuple[ToolCall | None, ToolResult]] | None = None,
         exploration_quota: list[int] | None = None,
+        require_validation: bool = False,
     ) -> str | None:
         end: str | None = None
         for item in calls:
@@ -745,6 +747,16 @@ class _Run:
                     call_id=call_id,
                     ok=False,
                     output="Explore handoff read limit reached; apply_patch or finish not_done.",
+                )
+            elif (
+                call.name == "finish"
+                and require_validation
+                and call.arguments.get("claim") == "done"
+            ):
+                result = ToolResult(
+                    call_id=call_id,
+                    ok=False,
+                    output="Cannot claim done before a patch passes automatic validation.",
                 )
             elif call.name == "finish":
                 result, end = self.handle_finish(call, phase)
