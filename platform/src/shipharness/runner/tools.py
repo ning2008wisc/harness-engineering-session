@@ -137,7 +137,10 @@ def tool_schemas(visible_tests_dir: str = TEAMTRACK_VISIBLE_TESTS) -> list[dict[
                 },
                 "query": {
                     **_NULL_STR,
-                    "description": "Optional literal substring to find; do not combine with pattern.",
+                    "description": (
+                        "Optional literal substring to find; "
+                        "do not combine with pattern."
+                    ),
                 },
                 "path": {**_NULL_STR, "description": "Workspace-relative directory (default '.')."},
                 "max_results": {**_NULL_INT, "description": "Maximum rows (default 50)."},
