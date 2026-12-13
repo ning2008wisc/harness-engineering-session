@@ -1073,3 +1073,54 @@ def test_handoff_auto_validates_successful_patch(tmp_path: Path) -> None:
         )
         for check in checks
     )
+
+
+def test_handoff_validation_failure_returns_repair_feedback(tmp_path: Path) -> None:
+    from shipharness.sandbox import ExecResult
+
+    class OneSyntaxFailure(_RepoSandbox):
+        def __init__(self, ws: Path) -> None:
+            super().__init__(ws)
+            self.syntax_calls = 0
+
+        def exec(self, command: str, timeout_s: int):  # type: ignore[no-untyped-def]
+            if command.startswith("python -m py_compile"):
+                self.commands.append(command)
+                self.syntax_calls += 1
+                if self.syntax_calls == 1:
+                    return ExecResult(
+                        exit_code=1, output="SyntaxError: simulated", duration_ms=1
+                    )
+            return super().exec(command, timeout_s)
+
+    ws = _git_repo(tmp_path)
+    sandbox = OneSyntaxFailure(ws)
+    def patch(value: int) -> Step:
+        return tool_step(
+            "apply_patch",
+            patch=(
+                "*** Begin Patch\n*** Update File: app.py\n@@\n"
+                f"-x = 1\n+x = {value}\n*** End Patch"
+            ),
+        )
+
+    client = ScriptedModelClient([
+        read_app(), read_app(), read_app(), read_app(),
+        text_step("FILES: app.py; change x."),
+        patch(2), patch(3), finish(),
+    ])
+    tracker = CostTracker(
+        PRICES, Caps(0.2, 0.04, 2.5, 2.5, 25.0), tmp_path / "ledger.jsonl", "test"
+    )
+    with EventBus(tmp_path / "events.jsonl", ab_id="ab-1") as bus:
+        result = run_agent(
+            spec(tmp_path, workspace=ws), Harness([]), sandbox, bus, tracker,
+            NullTracer(), client,
+            RunOptions(explore_implement_handoff=True, sleep=lambda _s: None),
+        )
+    assert result.claim == "done"
+    assert sandbox.syntax_calls == 2
+    assert any(
+        "An automatic syntax or visible-test check failed" in str(item.get("content"))
+        for item in client.inputs[6]
+    )
