@@ -10,7 +10,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from shipharness.events import Arm, EventBus
 from shipharness.harness.decisions import HarnessDecision
@@ -72,7 +72,7 @@ def iter_workspace_files(root: Path) -> Iterator[Path]:
 _REQUIRED_TOOL_ARGS: dict[str, tuple[str, ...]] = {
     "list_dir": (),
     "read_file": ("path",),
-    "search": ("pattern",),
+    "search": (),  # either pattern (regex) or query (literal text)
     "apply_patch": ("patch",),
     "run": ("command",),
     "run_visible_tests": (),
@@ -126,9 +126,12 @@ def tool_schemas(visible_tests_dir: str = TEAMTRACK_VISIBLE_TESTS) -> list[dict[
         ),
         _fn(
             "search",
-            "Search workspace text files with a regular expression. Returns path:line: text rows.",
+            "Search workspace text files. Supply pattern for a Python regular expression, "
+            "or query for a literal substring (e.g. query='list'). Exactly one is needed. "
+            "Returns path:line: text rows.",
             {
-                "pattern": {"type": "string", "description": "Python regular expression."},
+                "pattern": {**_NULL_STR, "description": "Optional Python regular expression; do not combine with query."},
+                "query": {**_NULL_STR, "description": "Optional literal substring to find; do not combine with pattern."},
                 "path": {**_NULL_STR, "description": "Workspace-relative directory (default '.')."},
                 "max_results": {**_NULL_INT, "description": "Maximum rows (default 50)."},
             },
@@ -194,9 +197,16 @@ class ReadFileArgs(_Args):
 
 
 class SearchArgs(_Args):
-    pattern: str
+    pattern: str | None = None
+    query: str | None = None
     path: str | None = None
     max_results: int | None = None
+
+    @model_validator(mode="after")
+    def exactly_one_search_term(self) -> "SearchArgs":
+        if (self.pattern is None) == (self.query is None):
+            raise ValueError("supply exactly one of pattern (regex) or query (literal text)")
+        return self
 
 
 class ApplyPatchArgs(_Args):
@@ -395,7 +405,7 @@ class ToolBox:
 
     def _tool_search(self, _call: ToolCall, a: SearchArgs) -> tuple[bool, str, None, list[str]]:
         try:
-            regex = re.compile(a.pattern)
+            regex = re.compile(a.pattern if a.pattern is not None else re.escape(a.query or ""))
         except re.error as exc:
             return False, f"invalid pattern: {exc}", None, []
         root = resolve_in_workspace(self.workspace, a.path or ".")

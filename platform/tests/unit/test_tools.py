@@ -69,7 +69,7 @@ def test_non_strict_tool_schemas_require_only_actual_inputs() -> None:
     expected = {
         "list_dir": set(),
         "read_file": {"path"},
-        "search": {"pattern"},
+        "search": set(),
         "apply_patch": {"patch"},
         "run": {"command"},
         "run_visible_tests": set(),
@@ -101,6 +101,31 @@ def test_missing_required_read_file_path_still_fails(repo: Path) -> None:
     result = box(repo).execute(call("read_file", max_lines=400))
     assert not result.ok
     assert "invalid arguments" in result.output
+
+
+def test_search_accepts_model_generated_query_alias(repo: Path) -> None:
+    search = next(tool for tool in TOOL_SCHEMAS if tool["name"] == "search")
+    assert "query" in search["parameters"]["properties"]
+    assert "pattern" not in search["parameters"]["required"]
+    result = box(repo).execute(call("search", path="app", query="def add"))
+    assert result.ok
+    assert "app/main.py:1: def add(a, b):" in result.output
+
+
+def test_search_query_is_literal_and_pattern_still_supports_regex(repo: Path) -> None:
+    literal = box(repo).execute(call("search", query="def add(", path="app"))
+    assert literal.ok
+    assert "app/main.py" in literal.output
+    regex = box(repo).execute(call("search", pattern=r"def\s+add\(", path="app"))
+    assert regex.ok
+    assert "app/main.py" in regex.output
+
+
+def test_search_requires_exactly_one_of_pattern_or_query(repo: Path) -> None:
+    for arguments in ({}, {"pattern": "hello", "query": "hello"}):
+        result = box(repo).execute(call("search", **arguments))
+        assert not result.ok
+        assert "exactly one" in result.output
 
 
 def test_schema_json_is_byte_stable() -> None:
