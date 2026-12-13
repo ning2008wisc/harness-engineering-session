@@ -116,7 +116,7 @@ def test_search_query_is_literal_and_pattern_still_supports_regex(repo: Path) ->
     literal = box(repo).execute(call("search", query="def add(", path="app"))
     assert literal.ok
     assert "app/main.py" in literal.output
-    regex = box(repo).execute(call("search", pattern=r"def\\s+add\\(", path="app"))
+    regex = box(repo).execute(call("search", pattern=r"def\s+add\(", path="app"))
     assert regex.ok
     assert "app/main.py" in regex.output
 
