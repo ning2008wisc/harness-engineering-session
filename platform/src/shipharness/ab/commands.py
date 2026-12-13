@@ -87,20 +87,25 @@ def _trace_target(settings: Settings, purpose: str) -> tuple[str, str]:
 
 
 def _key_problem(settings: Settings) -> str | None:
-    """None when OpenAI accepts the key for the agent model (a model metadata request: no tokens,
-    no cost); otherwise the error type, never the key or the message text."""
+    """Check Groq model visibility without consuming inference tokens.
+
+    Individual model retrieval can fail for slash-containing IDs such as
+    openai/gpt-oss-20b; use the authenticated model listing instead.
+    """
     import openai
 
     from shipharness.ab import clients
 
     try:
-        clients.make_openai_client(settings, timeout_s=30).models.retrieve(settings.openai_model)
+        models = clients.make_openai_client(settings, timeout_s=30).models.list()
+        if settings.openai_model not in {model.id for model in models.data}:
+            return f"model {settings.openai_model} not listed for this Groq key"
     except openai.AuthenticationError:
         return "invalid key (AuthenticationError)"
     except openai.PermissionDeniedError:
         return "no access (PermissionDeniedError)"
     except openai.NotFoundError:
-        return f"no access to {settings.openai_model} (NotFoundError)"
+        return "Groq model list endpoint returned 404 (NotFoundError)"
     except openai.APIConnectionError:
         return "Groq unreachable (APIConnectionError)"
     except openai.APIError as exc:
@@ -123,7 +128,7 @@ def _live_guard(settings: Settings, deps: Any, arm: str = "bare") -> None:
         raise typer.Exit(2)
     problem = _key_problem(settings)
     if problem:
-        typer.echo(f"x Groq refused the key: {problem}; no arm was started")
+        typer.echo(f"x Groq model preflight failed: {problem}; no arm was started")
         raise typer.Exit(2)
     try:
         client = deps.client_factory(arm)

@@ -365,7 +365,7 @@ def test_live_ab_refuses_without_an_openai_key(env, monkeypatch, path) -> None: 
     monkeypatch.setattr(commands, "_settings", lambda: env.settings)  # no key in the fixture
     result = run_ab(env, "--feature", "F1", *path, "--no-preview")
     assert result.exit_code == 2, result.output
-    assert "OPENAI_API_KEY" in result.output and "never" in result.output
+    assert "GROQ_API_KEY" in result.output and "never" in result.output
     assert not list(Path(env.settings.runs_dir).glob("ab-*"))  # no arm started
 
 
