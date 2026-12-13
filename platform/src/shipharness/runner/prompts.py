@@ -26,8 +26,15 @@ Work in small steps. Read the relevant code before changing it. Run the tests th
 change. Commit your work to git with descriptive messages when it is in a good state."""
 
 BUILD_PHASE = (
-    "Phase: build. Implement the ticket below in this repository. When the implementation is "
-    'complete, call finish with claim="done".'
+    "Phase: build. Implement the ticket below in this repository; this is an implementation "
+    "task, not an audit of whether the feature already exists. Start by reading the ticket, "
+    "the applicable repository instructions, and the smallest set of source files needed "
+    "to locate the API, service, and repository changes. Once you know what is missing, "
+    "call apply_patch to implement a minimal, tenant-safe vertical slice. Do not repeatedly "
+    "check the same missing route or postpone the first patch for exhaustive exploration. "
+    "Then run relevant visible tests, fix defects, and call finish with claim='done' only "
+    "when the work is complete. If a necessary fact is missing, read that specific file; "
+    "if blocked, call finish with claim='not_done' and explain the blocker."
 )
 
 TEST_PHASE = (
@@ -43,14 +50,13 @@ NEUTRAL_RESUME = "A previous session worked on this ticket and was stopped."
 REMINDER = "Call a tool, or call finish to end this phase."
 
 BUILD_IMPLEMENT_REMINDER = (
-    "Build implementation checkpoint: you have already spent several turns exploring this "
-    "repository, but no apply_patch has been called in this session. Stop re-checking facts "
-    "you have already established. Identify the smallest safe change required by the ticket "
-    "and call apply_patch now, using the code already read. Respect the repository's "
-    "architecture, tests, and security rules (especially tenant isolation). If a specific "
-    "blocking detail is genuinely missing, read only that detail and then implement. "
-    "Do not claim success or invent a patch; if implementation is impossible, call "
-    "finish with claim='not_done' and explain why."
+    "Build implementation checkpoint: several exploration calls have already been made, "
+    "but there is no apply_patch attempt in this session. The goal is to IMPLEMENT the "
+    "ticket, not to prove repeatedly that a route or feature is missing. Use what you "
+    "have learned about the API, service, and repository to make the smallest tenant-safe "
+    "code change with apply_patch now. If one exact detail blocks a safe patch, perform "
+    "one focused read before implementing. Do not claim success without changes and tests; "
+    "if blocked, call finish with claim='not_done' and explain the blocker."
 )
 
 BUILD_CONTINUE_REMINDER = (

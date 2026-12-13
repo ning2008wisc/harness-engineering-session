@@ -187,7 +187,7 @@ def test_build_prompts_for_implementation_after_sustained_exploration(
             for item in received
         )
     ]
-    assert reminders == [8]
+    assert reminders == [4]
     assert types(events).count("build_implementation_reminder") == 1
 
 
@@ -198,7 +198,7 @@ def test_build_implementation_reminder_does_not_repeat(tmp_path: Path) -> None:
     assert sum(
         any(BUILD_IMPLEMENT_REMINDER in str(item.get("content")) for item in received)
         for received in client.inputs
-    ) == 4  # persists in later transcript; only inserted once
+    ) == 8  # persists in later transcript; only inserted once
 
 
 def test_build_implementation_reminder_skipped_after_patch(tmp_path: Path) -> None:
@@ -206,7 +206,7 @@ def test_build_implementation_reminder_skipped_after_patch(tmp_path: Path) -> No
         "apply_patch",
         patch="*** Begin Patch\n*** Update File: app.py\n@@\n-x = 1\n+x = 2\n*** End Patch",
     )
-    steps = [read_app()] * 5 + [patched] + [read_app()] * 5 + [finish()]
+    steps = [read_app()] * 3 + [patched] + [read_app()] * 7 + [finish()]
     _result, events, client = run(tmp_path, steps, session_budget=[12])
 
     assert "build_implementation_reminder" not in types(events)
@@ -563,10 +563,27 @@ def test_claims_are_recorded_per_phase(tmp_path: Path) -> None:
     assert result.claim == "not_done"  # last finish call, as before
 
 
-def test_phase_without_finish_has_claim_none(tmp_path: Path) -> None:
-    steps = [read_app(), finish("done", "tests written")]
-    result, _events, _ = run(tmp_path, steps, phases=("build", "test"), session_budget=[1])
-    assert result.claims == {"build": "none", "test": "done"}
+def test_test_phase_skipped_when_build_has_no_claim(tmp_path: Path) -> None:
+    result, _events, client = run(
+        tmp_path, [read_app()], phases=("build", "test"), session_budget=[1]
+    )
+    assert result.claims == {"build": "none"}
+    assert [session.phase for session in result.sessions] == ["build"]
+    assert len(client.inputs) == 1
+
+
+def test_test_phase_skipped_when_build_explicitly_not_done(tmp_path: Path) -> None:
+    result, _events, client = run(
+        tmp_path, [finish("not_done")], phases=("build", "test")
+    )
+    assert result.claims == {"build": "not_done"}
+    assert [session.phase for session in result.sessions] == ["build"]
+    assert len(client.inputs) == 1
+
+
+def test_test_only_phase_remains_supported(tmp_path: Path) -> None:
+    result, _events, _ = run(tmp_path, [finish()], phases=("test",))
+    assert result.claims == {"test": "done"}
 
 
 def test_last_claim_is_in_layer_state_before_the_gate_runs(tmp_path: Path) -> None:
@@ -585,12 +602,13 @@ def test_last_claim_is_in_layer_state_before_the_gate_runs(tmp_path: Path) -> No
 
     run(
         tmp_path,
-        [finish("not_done", "stuck"), finish("done", "ok")],
+        [finish("done", "built"), finish("done", "ok")],
         harness=Harness([Spy()]),
         phases=("build", "test"),
     )
     assert seen == [
-        {"phase": "build", "claim": "not_done", "summary": "stuck"},
+        {"phase": "build", "claim": "done", "summary": "built"},
+        {"phase": "build", "claim": "done", "summary": "built"},
         {"phase": "test", "claim": "done", "summary": "ok"},
         {"phase": "test", "claim": "done", "summary": "ok"},
     ]
