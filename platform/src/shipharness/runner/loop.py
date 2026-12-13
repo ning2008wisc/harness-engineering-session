@@ -503,6 +503,7 @@ class _Run:
         handoff_requested = False
         handoff_complete = False
         handoff_active = False
+        patch_applied = False
         post_handoff_reads = [2]
         failed_validations = 0
         validated_patch = False
@@ -574,7 +575,9 @@ class _Run:
                         active_tools = []  # text-only Explore handoff
                     elif handoff_active:
                         # Keep exploration bounded through implementation and repair.
-                        allowed = {"apply_patch", "run", "run_visible_tests", "finish"}
+                        allowed = {"apply_patch", "finish"}
+                        if patch_applied:
+                            allowed.update({"run", "run_visible_tests"})
                         if post_handoff_reads[0] > 0:
                             allowed.add("read_file")
                         active_tools = [tool for tool in self.tools if tool["name"] in allowed]
@@ -665,6 +668,7 @@ class _Run:
                     phase,
                     results=results,
                     exploration_quota=post_handoff_reads if handoff_active else None,
+                    block_prepatch_run=handoff_active and not patch_applied,
                     require_validation=handoff_active and not validated_patch,
                 )
                 if end is not None:
@@ -679,6 +683,7 @@ class _Run:
                         and "REVERTED:" not in outcome.output
                     ]
                     if patches:
+                        patch_applied = True
                         passed, detail = self.validate_build_patch(items, patches, index, turns)
                         if passed:
                             validated_patch = True
@@ -719,6 +724,7 @@ class _Run:
         *,
         results: list[tuple[ToolCall | None, ToolResult]] | None = None,
         exploration_quota: list[int] | None = None,
+        block_prepatch_run: bool = False,
         require_validation: bool = False,
     ) -> str | None:
         end: str | None = None
@@ -738,6 +744,16 @@ class _Run:
                 result = ToolResult(call_id=call_id, ok=False, output=refusal)
             elif call is None:
                 result = ToolResult(call_id=call_id, ok=False, output=problem)
+            elif block_prepatch_run and call.name in {"run", "run_visible_tests"}:
+                result = ToolResult(
+                    call_id=call_id,
+                    ok=False,
+                    output=(
+                        "Implement stage: shell commands and tests are unavailable "
+                        "until an apply_patch succeeds; use the two permitted "
+                        "read_file calls if necessary, then apply_patch or finish not_done."
+                    ),
+                )
             elif (
                 exploration_quota is not None
                 and call.name in {"read_file", "list_dir", "search"}
