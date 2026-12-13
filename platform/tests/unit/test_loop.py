@@ -1021,7 +1021,7 @@ def test_handoff_limits_additional_reads(tmp_path: Path) -> None:
         options=RunOptions(
             explore_implement_handoff=True, wrapup_turns=2, sleep=lambda _s: None
         ),
-        session_budget=[12],
+        session_budget=[16],
     )
     assert result.claim == "not_done"
     assert "read_file" in [tool["name"] for tool in client.tools[5]]
