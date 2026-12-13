@@ -571,8 +571,8 @@ class _Run:
                     active_tools = None
                     if handoff_requested and not handoff_complete:
                         active_tools = []  # text-only Explore handoff
-                    elif handoff_active and not implementation_started:
-                        # Narrow first-implementation discovery, never bypass the tool guard.
+                    elif handoff_active:
+                        # Keep exploration bounded through implementation and repair.
                         allowed = {"apply_patch", "run", "run_visible_tests", "finish"}
                         if post_handoff_reads[0] > 0:
                             allowed.add("read_file")
@@ -665,7 +665,7 @@ class _Run:
                     results=results,
                     exploration_quota=(
                         post_handoff_reads
-                        if handoff_active and not implementation_started
+                        if handoff_active
                         else None
                     ),
                 )

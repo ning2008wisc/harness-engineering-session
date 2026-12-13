@@ -1024,6 +1024,7 @@ def test_handoff_limits_additional_reads(tmp_path: Path) -> None:
     assert result.claim == "not_done"
     assert "read_file" in [tool["name"] for tool in client.tools[5]]
     assert "read_file" not in [tool["name"] for tool in client.tools[7]]
+    assert "search" not in [tool["name"] for tool in client.tools[7]]
     errors = [
         event.data["output_excerpt"]
         for event in events
