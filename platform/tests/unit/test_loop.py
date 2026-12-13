@@ -992,7 +992,9 @@ def test_optional_explore_implement_handoff_uses_fresh_transcript(tmp_path: Path
     assert result.claim == "not_done"
     assert result.turns_total == 7
     assert client.tools[4] == []
-    assert len(client.tools[5]) == 7
+    assert [tool["name"] for tool in client.tools[5]] == [
+        "read_file", "apply_patch", "run", "run_visible_tests", "finish"
+    ]
     assert any("Explore plan:" in str(item.get("content")) for item in client.inputs[5])
     assert len(client.inputs[5]) < len(client.inputs[4])
 
