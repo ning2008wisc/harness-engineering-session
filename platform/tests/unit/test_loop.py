@@ -1559,11 +1559,15 @@ def test_handoff_verified_vertical_slice_requests_finish_checkpoint(
     log = tmp_path / "events.jsonl"
     with EventBus(log, ab_id="ab-1") as bus:
         result = run_agent(
-            spec(tmp_path, workspace=ws), Harness([]), _RepoSandbox(ws), bus, tracker,
+            spec(tmp_path, workspace=ws, session_budget=[20]), Harness([]), _PatchApplyingSandbox(ws), bus, tracker,
             NullTracer(), client,
             RunOptions(explore_implement_handoff=True, sleep=lambda _s: None),
         )
-    assert result.claim == "done"
+    assert result.claim == "done", (
+        result.claim_summary,
+        result.sessions[-1].ended_by,
+        [event.type for event in read_events(log)],
+    )
     assert any(
         event.type == "build_completion_checkpoint"
         for event in read_events(log)
