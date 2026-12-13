@@ -21,6 +21,7 @@ from shipharness.runner.model import (
 from shipharness.runner.models import AgentRunSpec
 from shipharness.runner.prompts import (
     BUILD_CONTINUE_REMINDER,
+    BUILD_IMPLEMENT_REMINDER,
     NEUTRAL_RESUME,
     NEUTRAL_WRAPUP,
     REMINDER,
@@ -156,6 +157,63 @@ def test_test_phase_retains_two_text_only_limit(tmp_path: Path) -> None:
     assert result.sessions[0].ended_by == "no_tool_call"
     assert result.turns_total == 2
     assert len(client.inputs) == 2
+
+
+def test_build_prompts_for_implementation_after_sustained_exploration(
+    tmp_path: Path,
+) -> None:
+    steps = [read_app()] * 9 + [finish()]
+    result, events, client = run(tmp_path, steps, session_budget=[12])
+
+    assert result.claim == "done"
+    reminders = [
+        i
+        for i, received in enumerate(client.inputs)
+        if any(
+            BUILD_IMPLEMENT_REMINDER in str(item.get("content"))
+            for item in received
+        )
+    ]
+    assert reminders == [8]
+    assert types(events).count("build_implementation_reminder") == 1
+
+
+def test_build_implementation_reminder_does_not_repeat(tmp_path: Path) -> None:
+    steps = [read_app()] * 12
+    _result, events, client = run(tmp_path, steps, session_budget=[12])
+    assert types(events).count("build_implementation_reminder") == 1
+    assert sum(
+        any(BUILD_IMPLEMENT_REMINDER in str(item.get("content")) for item in received)
+        for received in client.inputs
+    ) == 4  # persists in later transcript; only inserted once
+
+
+def test_build_implementation_reminder_skipped_after_patch(tmp_path: Path) -> None:
+    patched = tool_step(
+        "apply_patch",
+        patch="*** Begin Patch\n*** Update File: app.py\n@@\n-x = 1\n+x = 2\n*** End Patch",
+    )
+    steps = [read_app()] * 5 + [patched] + [read_app()] * 5 + [finish()]
+    _result, events, client = run(tmp_path, steps, session_budget=[12])
+
+    assert "build_implementation_reminder" not in types(events)
+    assert not any(
+        BUILD_IMPLEMENT_REMINDER in str(item.get("content"))
+        for received in client.inputs
+        for item in received
+    )
+
+
+def test_test_phase_never_sends_implementation_reminder(tmp_path: Path) -> None:
+    _result, events, client = run(
+        tmp_path, [read_app()] * 12, phases=("test",), test_phase_turns=12,
+    )
+    assert "build_implementation_reminder" not in types(events)
+    assert not any(
+        BUILD_IMPLEMENT_REMINDER in str(item.get("content"))
+        for received in client.inputs
+        for item in received
+    )
 
 
 def test_session_budget_stops_and_resumes_with_fresh_context(tmp_path: Path) -> None:
