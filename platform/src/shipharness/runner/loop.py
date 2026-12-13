@@ -828,7 +828,9 @@ class _Run:
                             items.append(
                                 _text_item(
                                     "user",
-                                    BUILD_HANDOFF_REPAIR + "\n\nFailure:\n" + detail[:2000],
+                                    BUILD_HANDOFF_REPAIR
+                                    + "\n\nFailure (first traceback preferred):\n"
+                                    + detail[:10000],
                                 )
                             )
         result = SessionResult(
@@ -1073,7 +1075,37 @@ class _Run:
             self.process_calls([item], items, "build", results=results)
             outcome = results[0][1]
             if not outcome.ok:
-                return False, f"{name}: {outcome.output}"
+                detail = f"{name}: {outcome.output}"
+                if name == "run_visible_tests":
+                    # The ordinary pytest tool intentionally reports only a
+                    # compact failure list. On failure, rerun with -x so Repair
+                    # receives the first actual traceback rather than 22
+                    # truncated one-line failures. This is Runner-owned and
+                    # never exposes unrestricted shell access to the agent.
+                    first_failure = {
+                        "type": "function_call",
+                        "call_id": f"auto_diagnose_{index}_{turn}",
+                        "name": "run",
+                        "arguments": json.dumps({
+                            "command": (
+                                "python -m pytest "
+                                + shlex.quote(self.spec.visible_tests_dir)
+                                + " -x -q --tb=long --no-header "
+                                "-p no:cacheprovider"
+                            ),
+                        }),
+                    }
+                    items.append(first_failure)
+                    diagnosis: list[tuple[ToolCall | None, ToolResult]] = []
+                    self.process_calls(
+                        [first_failure], items, "build", results=diagnosis
+                    )
+                    if diagnosis and diagnosis[0][1].output:
+                        detail += (
+                            "\n\nFirst failure traceback (diagnostic run):\n"
+                            + diagnosis[0][1].output[:8000]
+                        )
+                return False, detail
         return True, "Python syntax and visible tests passed"
 
     def _ended_refusal(self, end: str | None) -> str | None:

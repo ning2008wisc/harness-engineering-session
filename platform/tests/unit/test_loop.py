@@ -1455,3 +1455,68 @@ def test_handoff_refreshes_current_file_after_stale_patch(tmp_path: Path) -> Non
         and "x = 1" in str(item.get("content"))
         for item in client.inputs[-1]
     )
+
+
+def test_handoff_repair_sees_first_full_pytest_traceback(
+    tmp_path: Path,
+) -> None:
+    from shipharness.sandbox import ExecResult
+
+    class FirstFailureSandbox(_RepoSandbox):
+        def exec(self, command: str, timeout_s: int):  # type: ignore[no-untyped-def]
+            if command.startswith("python -m pytest"):
+                self.commands.append(command)
+                if " -x " in command:
+                    return ExecResult(
+                        exit_code=1,
+                        output=(
+                            "FAILED tests/visible/test_search.py::test_filter\n"
+                            "sqlalchemy.exc.OperationalError: no such table: issues\n"
+                            "FULL FIRST TRACEBACK SENTINEL"
+                        ),
+                        duration_ms=1,
+                    )
+                return ExecResult(
+                    exit_code=1,
+                    output=(
+                        "22 failed, 145 passed in 0.25s\n"
+                        "FAILED tests/visible/test_search.py::test_filter - sqlalchemy..."
+                    ),
+                    duration_ms=1,
+                )
+            return super().exec(command, timeout_s)
+
+    ws = _git_repo(tmp_path)
+    sandbox = FirstFailureSandbox(ws)
+    client = ScriptedModelClient([
+        read_app(), read_app(), read_app(), read_app(),
+        text_step("FILES: app/main.py. Implement x = 2."),
+        tool_step(
+            "apply_patch",
+            patch=(
+                "*** Begin Patch\n*** Update File: app/main.py\n"
+                "@@\n-x = 1\n+x = 2\n*** End Patch"
+            ),
+        ),
+        finish("not_done", "repair needs accurate traceback"),
+    ])
+    tracker = CostTracker(
+        PRICES, Caps(0.2, 0.04, 2.5, 2.5, 25.0), tmp_path / "ledger.jsonl", "test"
+    )
+    log = tmp_path / "events.jsonl"
+    with EventBus(log, ab_id="ab-1") as bus:
+        result = run_agent(
+            spec(tmp_path, workspace=ws), Harness([]), sandbox, bus, tracker,
+            NullTracer(), client,
+            RunOptions(explore_implement_handoff=True, sleep=lambda _s: None),
+        )
+    assert result.claim == "not_done"
+    assert any(" -x " in command for command in sandbox.commands)
+    repair = str(client.inputs[-1])
+    assert "FULL FIRST TRACEBACK SENTINEL" in repair
+    assert "First failure traceback (diagnostic run)" in repair
+    assert any(
+        event.type == "tool_call"
+        and str(event.data.get("call_id", "")).startswith("auto_diagnose_")
+        for event in read_events(log)
+    )
