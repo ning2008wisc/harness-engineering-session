@@ -709,20 +709,37 @@ class _Run:
                         and not outcome.ok
                     ]
                     if rejected:
-                        # Recover current source after a stale hunk or no-op patch.
-                        # These reads do not consume the agent's six explicit reads.
-                        stale = [
-                            call for call, outcome in results
+                        # A rejected syntax patch is already rolled back by the
+                        # ToolBox. Format errors do not change the workspace.
+                        # Refresh the CURRENT source after either failure, not the
+                        # candidate snippets printed by the syntax precheck.
+                        failures = [
+                            (call, outcome)
+                            for call, outcome in results
                             if call is not None
                             and call.name == "apply_patch"
                             and not outcome.ok
-                            and any(token in outcome.output.lower() for token in (
+                        ]
+                        last_failure = rejected[-1].output
+                        syntax_rejected = "SYNTAX PRECHECK REJECTED" in last_failure
+                        bad_format = (
+                            "*** Replace All" in last_failure
+                            or "unexpected line" in last_failure
+                            or "lines of a new file start with" in last_failure
+                        )
+                        stale = [
+                            call
+                            for call, outcome in failures
+                            if any(token in outcome.output.lower() for token in (
                                 "hunk", "no change", "does not apply",
                             ))
                         ]
-                        if stale and patch_refresh_budget[0] > 0:
+                        needs_refresh = syntax_rejected or bad_format or bool(stale)
+                        refreshed = ""
+                        if needs_refresh and patch_refresh_budget[0] > 0:
                             changed_paths = [
-                                path for call in stale
+                                path
+                                for call, _outcome in failures
                                 for path in patch_paths(
                                     str(call.arguments.get("patch", ""))
                                 )[0]
@@ -730,7 +747,7 @@ class _Run:
                             refreshed = self.refresh_patch_context(
                                 changed_paths, index, turns, patch_refresh_budget,
                             )
-                            if refreshed:
+                            if refreshed and stale and not (syntax_rejected or bad_format):
                                 items.append(_text_item(
                                     "user",
                                     "Patch context mismatch. Use these CURRENT file "
@@ -741,22 +758,51 @@ class _Run:
                         if rejected_patches >= 4:
                             self.claim_summary = (
                                 "Four malformed or no-op patch attempts; last error: "
-                                + rejected[-1].output[:300]
+                                + last_failure[:300]
                             )
                             ended_by = "no_tool_call"
                             break
-                        items.append(
-                            _text_item(
-                                "user",
-                                "Patch was rejected: "
-                                + rejected[-1].output[:700]
-                                + "\nSend a REAL apply_patch tool call with a non-empty "
+                        if syntax_rejected:
+                            repair = (
+                                "SYNTAX REPAIR: The failed patch was rolled back. "
+                                "Do not patch the rejected candidate or copy its "
+                                "bad indentation. Fix only the reported syntax error "
+                                "against the CURRENT source using a small Update File "
+                                "hunk. The tool's numbered error excerpt describes "
+                                "the REJECTED candidate, not the workspace."
+                            )
+                        elif bad_format:
+                            repair = (
+                                "PATCH FORMAT ERROR: *** Replace All is unsupported. "
+                                "Do not use *** Replace All, whole-file replacement, "
+                                "or prose instead of a tool call. Submit exactly this "
+                                "supported format with real existing source lines:\n"
+                                "*** Begin Patch\n"
+                                "*** Update File: app/repositories/issues.py\n"
+                                "@@\n"
+                                "-old line copied from CURRENT source\n"
+                                "+corrected line\n"
+                                "*** End Patch\n"
+                                "For a different file, change the Update File path. "
+                                "The rejected patch changed nothing."
+                            )
+                        else:
+                            repair = (
+                                "Send a REAL apply_patch tool call with a non-empty "
                                 "*** Update File section and changes to the current file. "
                                 "Do not put 'apply_patch' in prose, and do not submit "
                                 "no-op or whitespace-only patches. If unsure, use a "
-                                "remaining targeted read_file call.",
+                                "remaining targeted read_file call."
                             )
-                        )
+                        if refreshed and (syntax_rejected or bad_format):
+                            repair += (
+                                "\nCURRENT workspace source (not the rejected patch):\n"
+                                + refreshed
+                            )
+                        items.append(_text_item(
+                            "user",
+                            "Patch was rejected: " + last_failure[:1100] + "\n" + repair,
+                        ))
                     patches = [
                         call for call, outcome in results
                         if call is not None
