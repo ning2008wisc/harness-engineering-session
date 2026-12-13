@@ -819,7 +819,10 @@ class _Run:
                                     str(patch.arguments.get("patch", ""))
                                 )[0]:
                                     for layer in ("api", "services", "repositories"):
-                                        if path.startswith(f"app/{layer}/") and path.endswith(".py"):
+                                        if (
+                                            path.startswith(f"app/{layer}/")
+                                            and path.endswith(".py")
+                                        ):
                                             validated_layers.add(layer)
                             if (
                                 not completion_checkpoint_sent
