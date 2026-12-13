@@ -123,3 +123,18 @@ def test_missing_token_usage_fails_closed() -> None:
         adapter.responses.create(
             model="qwen-3.8-27b", input=[], tools=[], max_output_tokens=512,
         )
+
+
+def test_tool_free_explore_call_omits_tool_fields() -> None:
+    adapter, chat = _client(_completion(content="Implementation plan"))
+    response = adapter.responses.create(
+        model="qwen-3.8-27b",
+        input=[{"role": "user", "content": "Plan the changes"}],
+        tools=[],
+        max_output_tokens=3000,
+        reasoning={"effort": "low"},
+    )
+    assert response.output_text == "Implementation plan"
+    assert "tools" not in chat.calls[0]
+    assert "tool_choice" not in chat.calls[0]
+    assert chat.calls[0]["reasoning_effort"] == "low"
