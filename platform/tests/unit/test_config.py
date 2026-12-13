@@ -33,6 +33,14 @@ def test_defaults_match_contracts(clean_env: pytest.MonkeyPatch) -> None:
     assert s.sandbox_mode == "docker"
 
 
+def test_groq_call_interval_from_env(clean_env: pytest.MonkeyPatch) -> None:
+    clean_env.setenv("GROQ_MIN_CALL_INTERVAL_S", "20")
+    assert Settings(_env_file=None).groq_min_call_interval_s == 20.0
+    clean_env.setenv("GROQ_MIN_CALL_INTERVAL_S", "-1")
+    with pytest.raises(ValueError):
+        Settings(_env_file=None)
+
+
 def test_empty_keys_are_treated_as_missing(clean_env: pytest.MonkeyPatch) -> None:
     clean_env.setenv("OPENAI_API_KEY", "")
     clean_env.setenv("LANGSMITH_API_KEY", "   ")

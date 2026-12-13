@@ -15,6 +15,7 @@ from shipharness.events import EventBus
 from shipharness.harness.base import Harness, LayerContext
 from shipharness.runner import git
 from shipharness.runner.model import ModelClient, ModelResponse, classify_openai_error
+from shipharness.runner.pacing import GroqCallPacer, retry_after_seconds
 from shipharness.runner.models import (
     AgentRunResult,
     AgentRunSpec,
@@ -211,7 +212,14 @@ class _Run:
                             f"(status {status_text}, attempts {attempt})"
                         )
                     raise _ModelFailure(detail) from None
-                self.options.sleep(float(2 ** (attempt - 1)))
+                pacer = getattr(self.client, "pacer", None)
+                if isinstance(pacer, GroqCallPacer) and getattr(exc, "status_code", None) == 429:
+                    # Schedule all future calls across arms after Groq's cooldown.
+                    # A fallback wait is used if the provider omits Retry-After.
+                    delay = retry_after_seconds(exc) or max(15.0, float(2 ** (attempt - 1)))
+                    pacer.defer(delay)
+                else:
+                    self.options.sleep(float(2 ** (attempt - 1)))
 
     def record_usage(
         self,

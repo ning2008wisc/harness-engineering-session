@@ -57,6 +57,9 @@ class Settings(BaseSettings):
     # Every model call in this ledger, from its first entry.
     max_build_total_usd: float = 15.00
 
+    # Groq API call pacing (seconds between starts, shared by both arms and reviewer).
+    groq_min_call_interval_s: float = Field(default=0.0, ge=0.0, le=300.0)
+
     # Run limits
     max_turns_per_session: int = 30
     max_output_tokens: int = 8000

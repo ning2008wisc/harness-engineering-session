@@ -258,6 +258,46 @@ def test_server_error_exhaustion_reports_500_without_raw_error(
     assert "private request body" not in result.error
 
 
+def test_rate_limit_with_pacer_honours_retry_after_without_short_retries(
+    tmp_path: Path,
+) -> None:
+    from types import SimpleNamespace
+    from shipharness.runner.pacing import GroqCallPacer
+
+    class RateLimitedError(FakeAPIError):
+        pass
+
+    times = [100.0]
+    sleeps: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        times[0] += seconds
+
+    err = RateLimitedError(429)
+    err.response = SimpleNamespace(headers={"retry-after": "42"})
+    pacer = GroqCallPacer(10.0, clock=lambda: times[0], sleep=sleep)
+    class PacedScriptedClient(ScriptedModelClient):
+        def respond(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+            self.pacer.acquire()
+            return super().respond(*args, **kwargs)
+
+    client = PacedScriptedClient([Step(error=err), finish()])
+    client.pacer = pacer
+    tracker = CostTracker(
+        PRICES, Caps(run=0.2, review=0.04, session=2.5, batch=2.5, experiment=25.0),
+        tmp_path / "ledger.jsonl", session_id="test"
+    )
+    with EventBus(tmp_path / "events.jsonl", ab_id="ab-1") as bus:
+        result = run_agent(
+            spec(tmp_path), Harness([]), FakeSandbox(), bus, tracker, NullTracer(),
+            client, RunOptions(sleep=sleep)
+        )
+    assert result.status == "completed"
+    assert 42.0 in sleeps
+    assert 1.0 not in sleeps
+
+
 def test_auth_error_ends_with_error_naming_the_variable_not_the_key(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

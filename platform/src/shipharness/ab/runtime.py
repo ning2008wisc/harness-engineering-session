@@ -20,6 +20,7 @@ from shipharness.cost import Caps, CostTracker
 from shipharness.events import Arm, EventBus
 from shipharness.reviewer import ReviewInput, ReviewOutcome, grading_criteria, run_review
 from shipharness.runner.model import ModelClient, OpenAIModelClient
+from shipharness.runner.pacing import GroqCallPacer
 from shipharness.runner.models import AgentRunSpec
 from shipharness.sandbox import DockerSandbox, LocalSandbox, default_policy, render_policy
 from shipharness.sandbox.base import Sandbox
@@ -133,6 +134,7 @@ def build_runtime(
     policy = default_policy(settings)
     sandboxed = settings.sandbox_mode == "docker"
     shared: dict[str, Any] = {}
+    pacer = GroqCallPacer(settings.groq_min_call_interval_s)
 
     def openai() -> Any:
         if "client" not in shared:  # one client, wrapped once, shared by both arms
@@ -140,7 +142,7 @@ def build_runtime(
         return shared["client"]
 
     def client_factory(_arm: Arm) -> ModelClient:
-        return OpenAIModelClient(openai())
+        return OpenAIModelClient(openai(), pacer=pacer)
 
     def sandbox_factory(arm: Arm, ws: Path, bus: EventBus, run_id: str) -> Sandbox:
         if sandboxed:
@@ -200,6 +202,7 @@ def build_runtime(
             client=openai(),
             model=settings.openai_eval_model,
             effort=settings.openai_eval_reasoning_effort,
+            pacer=pacer,
         )
 
     return Runtime(
