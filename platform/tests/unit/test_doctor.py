@@ -77,7 +77,7 @@ def test_missing_keys_are_reported_with_next_step(monkeypatch: pytest.MonkeyPatc
     report = run_doctor(
         settings_without_keys(monkeypatch), offline=False, probes=Probes(), which=which_all
     )
-    for name in ("GROQ_API_KEY", "LANGSMITH_API_KEY"):
+    for name in ("CEREBRAS_API_KEY", "LANGSMITH_API_KEY"):
         check = next(c for c in report.checks if c.name == name)
         assert check.status == "missing"
         assert "add it to .env at the repo root" in check.next_step
@@ -89,7 +89,7 @@ def test_valid_keys_are_ok(monkeypatch: pytest.MonkeyPatch) -> None:
     report = run_doctor(
         settings_with_keys(monkeypatch), offline=False, probes=probes, which=which_all
     )
-    assert status(report, "GROQ_API_KEY") == "ok"
+    assert status(report, "CEREBRAS_API_KEY") == "ok"
     assert status(report, "LANGSMITH_API_KEY") == "ok"
     assert probes.calls == ["openai", "langsmith"]
 
@@ -101,7 +101,7 @@ def test_auth_error_is_invalid(monkeypatch: pytest.MonkeyPatch) -> None:
         probes=Probes(openai_exc=FakeAuthError("bad key")),
         which=which_all,
     )
-    assert status(report, "GROQ_API_KEY") == "invalid"
+    assert status(report, "CEREBRAS_API_KEY") == "invalid"
     assert report.ok is False
 
 
@@ -121,7 +121,7 @@ def test_offline_skips_probes(monkeypatch: pytest.MonkeyPatch) -> None:
         settings_with_keys(monkeypatch), offline=True, probes=probes, which=which_all
     )
     assert probes.calls == []
-    check = next(c for c in report.checks if c.name == "GROQ_API_KEY")
+    check = next(c for c in report.checks if c.name == "CEREBRAS_API_KEY")
     assert check.status == "ok" and "not verified" in check.detail
 
 
@@ -160,7 +160,7 @@ def test_cli_exit_code_and_output(monkeypatch: pytest.MonkeyPatch, tmp_path: Pat
     result = CliRunner().invoke(cli.app, ["doctor", "--offline"])
     assert result.exit_code == 1
     assert "x missing" in result.output
-    assert "GROQ_API_KEY" in result.output
+    assert "CEREBRAS_API_KEY" in result.output
 
 
 class LangSmithError(Exception):
@@ -292,7 +292,7 @@ def test_real_model_probe_uses_listing_without_tokens(
     probes = RealProbes(openai_http=httpx.Client(transport=httpx.MockTransport(handler)))
     report = run_doctor(settings, offline=False, probes=probes, which=which_all)
     assert paths and set(paths) == {"/openai/v1/models"}
-    assert _check(report, "GROQ_API_KEY").status == "ok"
+    assert _check(report, "CEREBRAS_API_KEY").status == "ok"
     assert _check(report, "agent model").status == "ok"
     assert _check(report, "reviewer model").status == "ok"
 

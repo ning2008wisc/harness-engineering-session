@@ -52,7 +52,7 @@ class DoctorProbes(Protocol):
 
 
 class ModelNotListed(Exception):
-    """Authenticated Groq model list does not contain the requested model."""
+    """Authenticated Cerebras model list does not contain the requested model."""
 
 
 class KeyRejected(Exception):
@@ -84,7 +84,7 @@ class RealProbes:
         assert settings.openai_api_key is not None
         return OpenAI(
             api_key=settings.openai_api_key.get_secret_value(),
-            base_url=settings.groq_base_url,
+            base_url=settings.cerebras_base_url,
             max_retries=0,
             timeout=20,
             http_client=self.openai_http,
@@ -165,8 +165,8 @@ def _key_check(
 
 
 MODEL_FIX = (
-    "check https://api.groq.com/openai/v1/models and Groq project permissions; "
-    "configure GROQ_MODEL and GROQ_EVAL_MODEL in .env"
+    "check https://api.cerebras.ai/v1/models and Cerebras project permissions; "
+    "configure CEREBRAS_MODEL and CEREBRAS_EVAL_MODEL in .env"
 )
 
 
@@ -184,7 +184,7 @@ def _model_check(name: str, model: str, probe: Callable[[], None]) -> DoctorChec
                 detail=f"{model} not available to this key ({exc_name}, status {code or 'n/a'})",
                 next_step=MODEL_FIX,
             )
-        status, detail = _classify(exc, "Groq")
+        status, detail = _classify(exc, "Cerebras")
         step = "check your network connection and retry" if status == "unreachable" else MODEL_FIX
         return DoctorCheck(name=name, status=status, detail=f"{model}: {detail}", next_step=step)
     return DoctorCheck(name=name, status="ok", detail=f"{model} accepted")
@@ -235,11 +235,11 @@ def run_doctor(
         )
     )
     openai_check = _key_check(
-        "GROQ_API_KEY",
+        "CEREBRAS_API_KEY",
         settings.openai_api_key is not None,
         offline,
         lambda: probes.openai(settings),
-        "Groq",
+        "Cerebras",
     )
     checks.append(openai_check)
     if openai_check.status == "ok" and not offline:

@@ -19,8 +19,8 @@ def clean_env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
 
 def test_defaults_match_contracts(clean_env: pytest.MonkeyPatch) -> None:
     s = Settings(_env_file=None)
-    assert s.openai_model == "openai/gpt-oss-20b"
-    assert s.openai_eval_model == "openai/gpt-oss-20b"
+    assert s.openai_model == "qwen-3.8-27b"
+    assert s.openai_eval_model == "qwen-3.8-27b"
     assert s.openai_service_tier == "auto"
     assert s.max_run_cost_usd == 0.20
     assert s.max_final_run_cost_usd == 0.25
