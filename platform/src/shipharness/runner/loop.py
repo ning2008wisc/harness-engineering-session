@@ -510,7 +510,11 @@ class _Run:
                     implement_reminder_sent = True
                     self.emit(
                         "build_implementation_reminder",
-                        {"session_index": index, "turn": turns, "exploration_calls": exploration_calls},
+                        {
+                            "session_index": index,
+                            "turn": turns,
+                            "exploration_calls": exploration_calls,
+                        },
                     )
                 if not wrapup_sent and remaining <= self.options.wrapup_turns and budget > 1:
                     items.append(
@@ -662,9 +666,12 @@ class _Run:
                 # The test prompt assumes the implementation is available.
                 # A failed/unclaimed build is not a valid handoff to that phase.
                 # Standalone test-only runs remain supported.
-                if phase == "test" and "build" in self.claims:
-                    if self.claims["build"] != "done":
-                        break
+                if (
+                    phase == "test"
+                    and "build" in self.claims
+                    and self.claims["build"] != "done"
+                ):
+                    break
                 self.ctx.phase = phase
                 self.claims[phase] = "none"
                 phase_start = git.head_sha(self.spec.workspace)
