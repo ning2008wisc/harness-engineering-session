@@ -131,8 +131,14 @@ def tool_schemas(visible_tests_dir: str = TEAMTRACK_VISIBLE_TESTS) -> list[dict[
             "or query for a literal substring (e.g. query='list'). Exactly one is needed. "
             "Returns path:line: text rows.",
             {
-                "pattern": {**_NULL_STR, "description": "Optional Python regular expression; do not combine with query."},
-                "query": {**_NULL_STR, "description": "Optional literal substring to find; do not combine with pattern."},
+                "pattern": {
+                    **_NULL_STR,
+                    "description": "Optional Python regular expression; do not combine with query.",
+                },
+                "query": {
+                    **_NULL_STR,
+                    "description": "Optional literal substring to find; do not combine with pattern.",
+                },
                 "path": {**_NULL_STR, "description": "Workspace-relative directory (default '.')."},
                 "max_results": {**_NULL_INT, "description": "Maximum rows (default 50)."},
             },
@@ -204,7 +210,7 @@ class SearchArgs(_Args):
     max_results: int | None = None
 
     @model_validator(mode="after")
-    def exactly_one_search_term(self) -> "SearchArgs":
+    def exactly_one_search_term(self) -> SearchArgs:
         if (self.pattern is None) == (self.query is None):
             raise ValueError("supply exactly one of pattern (regex) or query (literal text)")
         return self
