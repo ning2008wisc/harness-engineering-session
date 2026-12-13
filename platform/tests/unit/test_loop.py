@@ -159,6 +159,19 @@ def test_test_phase_retains_two_text_only_limit(tmp_path: Path) -> None:
     assert len(client.inputs) == 2
 
 
+def test_build_implementation_event_is_registered() -> None:
+    from shipharness.events.models import EVENT_DATA_MODELS, EventType
+
+    assert "build_implementation_reminder" in EVENT_DATA_MODELS
+    event_type: EventType = "build_implementation_reminder"
+    data = EVENT_DATA_MODELS[event_type].model_validate(
+        {"session_index": 1, "turn": 8, "exploration_calls": 8}
+    )
+    assert data.model_dump() == {
+        "session_index": 1, "turn": 8, "exploration_calls": 8,
+    }
+
+
 def test_build_prompts_for_implementation_after_sustained_exploration(
     tmp_path: Path,
 ) -> None:
