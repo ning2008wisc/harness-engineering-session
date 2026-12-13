@@ -22,14 +22,14 @@ PROFILES: dict[str, dict[str, Any]] = {
     "standard": {},
     "class": {
         "openai_reasoning_effort": "low",
-        "openai_service_tier": "fast",
+        "openai_service_tier": "auto",
         "sandbox_cpus": 2.0,
         "run_timeout_s": 420,
         "harness_timeout_s": 900,
     },
 }
 PROFILE_HELP = (
-    "standard (settings as loaded) or class (live class runs: low effort, Fast, 2 CPUs, 420 s agent"
+    "standard (settings as loaded) or class (live class runs: low effort, default tier, 2 CPUs, 420 s agent"
     " time, 900 s harness time)."
 )
 

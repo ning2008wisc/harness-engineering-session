@@ -102,7 +102,7 @@ def _key_problem(settings: Settings) -> str | None:
     except openai.NotFoundError:
         return f"no access to {settings.openai_model} (NotFoundError)"
     except openai.APIConnectionError:
-        return "OpenAI unreachable (APIConnectionError)"
+        return "Groq unreachable (APIConnectionError)"
     except openai.APIError as exc:
         return type(exc).__name__
     return None
@@ -117,13 +117,13 @@ def _live_guard(settings: Settings, deps: Any, arm: str = "bare") -> None:
     key = settings.openai_api_key.get_secret_value().strip() if settings.openai_api_key else ""
     if not key:
         typer.echo(
-            "x OPENAI_API_KEY is missing: live A/B runs call OpenAI and never fall back to a "
+            "x GROQ_API_KEY is missing: live A/B runs call Groq and never fall back to a "
             "stand-in; add the key to .env (or use make replay, which shows RECORDING)"
         )
         raise typer.Exit(2)
     problem = _key_problem(settings)
     if problem:
-        typer.echo(f"x OpenAI refused the key: {problem}; no arm was started")
+        typer.echo(f"x Groq refused the key: {problem}; no arm was started")
         raise typer.Exit(2)
     try:
         client = deps.client_factory(arm)

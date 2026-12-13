@@ -6,7 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from shipharness.config.prices import DEFAULT_PRICES_FILE, REPO_ROOT
@@ -17,17 +17,26 @@ class Settings(BaseSettings):
         env_file=REPO_ROOT / ".env",
         env_file_encoding="utf-8",
         case_sensitive=False,
+        populate_by_name=True,
         extra="ignore",
     )
 
     # Required keys (None when unset or empty; `shipharness doctor` reports them as missing).
-    openai_api_key: SecretStr | None = None
+    openai_api_key: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("GROQ_API_KEY", "OPENAI_API_KEY")
+    )
+    groq_base_url: str = "https://api.groq.com/openai/v1"
     langsmith_api_key: SecretStr | None = None
 
     # Models
-    openai_model: str = "gpt-6-luna"
+    openai_model: str = Field(
+        default="openai/gpt-oss-20b", validation_alias=AliasChoices("GROQ_MODEL", "OPENAI_MODEL")
+    )
     openai_reasoning_effort: str = "medium"
-    openai_eval_model: str = "gpt-5.6-luna"
+    openai_eval_model: str = Field(
+        default="openai/gpt-oss-20b",
+        validation_alias=AliasChoices("GROQ_EVAL_MODEL", "OPENAI_EVAL_MODEL"),
+    )
     openai_eval_reasoning_effort: str = "medium"
     # "fast": the Fast tier (class profile, agent arms only); calls are priced by the tier the
     # response reports, so a Fast request downgraded to standard is charged standard rates.

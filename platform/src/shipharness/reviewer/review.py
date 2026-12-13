@@ -113,7 +113,6 @@ def run_review(
                     text_format=Review,
                     reasoning={"effort": effort},
                     max_output_tokens=budget,
-                    store=False,
                 )
                 break
             except Exception as exc:  # noqa: BLE001 - classified; the raw message may hold a key

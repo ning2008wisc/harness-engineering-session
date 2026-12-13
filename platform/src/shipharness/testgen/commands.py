@@ -26,12 +26,16 @@ def load_settings() -> Settings:
 def make_client(settings: Settings) -> ModelClient:
     """Production OpenAI client (max_retries=0: the runner classifies and retries errors)."""
     if settings.openai_api_key is None:
-        raise MissingKey("OPENAI_API_KEY is missing: add it to .env at the repo root")
+        raise MissingKey("GROQ_API_KEY is missing: add it to .env at the repo root")
     from openai import OpenAI
 
     from shipharness.tracing import make_tracer
 
-    raw = OpenAI(api_key=settings.openai_api_key.get_secret_value(), max_retries=0)
+    raw = OpenAI(
+        api_key=settings.openai_api_key.get_secret_value(),
+        base_url=settings.groq_base_url,
+        max_retries=0,
+    )
     return OpenAIModelClient(make_tracer(settings, "shipharness-testgen").wrap_openai(raw))
 
 

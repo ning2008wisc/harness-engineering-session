@@ -29,3 +29,20 @@ cache_write = 0.25
 output = 1.20
 source = "https://developers.openai.com/api/docs/models/gpt-5.6-luna"
 verified = "2026-10-16"
+
+# Groq reference API prices, USD per million tokens. Free-plan quota usage may be free.
+[models."openai/gpt-oss-20b"]
+input = 0.17
+cached_input = 0.09
+cache_write = 0.17
+output = 0.36
+source = "https://console.groq.com/docs/model/openai/gpt-oss-20b"
+verified = "2026-12-12"
+
+[models."openai/gpt-oss-120b"]
+input = 0.33
+cached_input = 0.17
+cache_write = 0.33
+output = 0.71
+source = "https://console.groq.com/docs/model/openai/gpt-oss-120b"
+verified = "2026-12-12"

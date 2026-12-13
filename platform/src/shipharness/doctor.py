@@ -80,6 +80,7 @@ class RealProbes:
         assert settings.openai_api_key is not None
         return OpenAI(
             api_key=settings.openai_api_key.get_secret_value(),
+            base_url=settings.groq_base_url,
             max_retries=0,
             timeout=20,
             http_client=self.openai_http,
@@ -230,11 +231,11 @@ def run_doctor(
         )
     )
     openai_check = _key_check(
-        "OPENAI_API_KEY",
+        "GROQ_API_KEY",
         settings.openai_api_key is not None,
         offline,
         lambda: probes.openai(settings),
-        "OpenAI",
+        "Groq",
     )
     checks.append(openai_check)
     if openai_check.status == "ok" and not offline:
