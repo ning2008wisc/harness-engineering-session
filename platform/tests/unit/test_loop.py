@@ -206,7 +206,7 @@ def test_build_implementation_reminder_skipped_after_patch(tmp_path: Path) -> No
         "apply_patch",
         patch="*** Begin Patch\n*** Update File: app.py\n@@\n-x = 1\n+x = 2\n*** End Patch",
     )
-    steps = [read_app()] * 5 + [patched] + [read_app()] * 5 + [finish()]
+    steps = [read_app()] * 3 + [patched] + [read_app()] * 7 + [finish()]
     _result, events, client = run(tmp_path, steps, session_budget=[12])
 
     assert "build_implementation_reminder" not in types(events)
