@@ -94,13 +94,15 @@ def _key_problem(settings: Settings) -> str | None:
     from shipharness.ab import clients
 
     try:
-        clients.make_openai_client(settings, timeout_s=30).models.retrieve(settings.openai_model)
+        listing = clients.make_openai_client(settings, timeout_s=30).models.list()
+        if settings.openai_model not in {m.id for m in listing.data}:
+            return f"model {settings.openai_model} not listed for this Groq key"
     except openai.AuthenticationError:
         return "invalid key (AuthenticationError)"
     except openai.PermissionDeniedError:
         return "no access (PermissionDeniedError)"
     except openai.NotFoundError:
-        return f"no access to {settings.openai_model} (NotFoundError)"
+        return "model listing failed (NotFoundError)"
     except openai.APIConnectionError:
         return "Groq unreachable (APIConnectionError)"
     except openai.APIError as exc:
@@ -123,7 +125,7 @@ def _live_guard(settings: Settings, deps: Any, arm: str = "bare") -> None:
         raise typer.Exit(2)
     problem = _key_problem(settings)
     if problem:
-        typer.echo(f"x Groq refused the key: {problem}; no arm was started")
+        typer.echo(f"x Groq model preflight failed: {problem}; no arm was started")
         raise typer.Exit(2)
     try:
         client = deps.client_factory(arm)
