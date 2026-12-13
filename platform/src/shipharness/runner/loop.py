@@ -577,7 +577,9 @@ class _Run:
                         # Keep exploration bounded through implementation and repair.
                         allowed = {"apply_patch", "finish"}
                         if patch_applied:
-                            allowed.update({"run", "run_visible_tests"})
+                            allowed.add("run_visible_tests")
+                        # Generic shell runs allow unlimited cat/sed/tail exploration.
+                        # Automatic syntax/tests still run through the guarded toolbox.
                         if post_handoff_reads[0] > 0:
                             allowed.add("read_file")
                         active_tools = [tool for tool in self.tools if tool["name"] in allowed]
@@ -669,6 +671,7 @@ class _Run:
                     results=results,
                     exploration_quota=post_handoff_reads if handoff_active else None,
                     block_prepatch_run=handoff_active and not patch_applied,
+                    block_handoff_shell=handoff_active,
                     require_validation=handoff_active and not validated_patch,
                 )
                 if end is not None:
@@ -685,8 +688,35 @@ class _Run:
                     if patches:
                         patch_applied = True
                         passed, detail = self.validate_build_patch(items, patches, index, turns)
+                        self.emit(
+                            "build_patch_validation",
+                            {
+                                "session_index": index,
+                                "turn": turns,
+                                "passed": passed,
+                                "detail": detail[:500],
+                                "patch_files": sorted(
+                                    {
+                                        path
+                                        for patch in patches
+                                        for path in patch_paths(
+                                            str(patch.arguments.get("patch", ""))
+                                        )[0]
+                                    }
+                                ),
+                            },
+                        )
                         if passed:
                             validated_patch = True
+                            items.append(
+                                _text_item(
+                                    "user",
+                                    "Automatic checks passed. If the feature is now complete, "
+                                    "call finish(claim='done'); if requirements remain, "
+                                    "apply_patch only the needed changes. Do not reopen "
+                                    "broad exploration.",
+                                )
+                            )
                         else:
                             validated_patch = False
                             failed_validations += 1
@@ -725,6 +755,7 @@ class _Run:
         results: list[tuple[ToolCall | None, ToolResult]] | None = None,
         exploration_quota: list[int] | None = None,
         block_prepatch_run: bool = False,
+        block_handoff_shell: bool = False,
         require_validation: bool = False,
     ) -> str | None:
         end: str | None = None
@@ -744,6 +775,16 @@ class _Run:
                 result = ToolResult(call_id=call_id, ok=False, output=refusal)
             elif call is None:
                 result = ToolResult(call_id=call_id, ok=False, output=problem)
+            elif block_handoff_shell and call.name == "run":
+                result = ToolResult(
+                    call_id=call_id,
+                    ok=False,
+                    output=(
+                        "No shell commands in the Implement handoff: use apply_patch, "
+                        "remaining read_file calls, or finish. Syntax and visible "
+                        "tests run automatically after patches."
+                    ),
+                )
             elif block_prepatch_run and call.name in {"run", "run_visible_tests"}:
                 result = ToolResult(
                     call_id=call_id,
