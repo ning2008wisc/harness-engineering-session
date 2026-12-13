@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import shlex
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -31,6 +32,8 @@ from shipharness.runner.prompts import (
     BUILD_CONTINUE_REMINDER,
     BUILD_HANDOFF_IMPLEMENT,
     BUILD_HANDOFF_PLAN,
+    BUILD_HANDOFF_REPAIR,
+    BUILD_HANDOFF_RETRY,
     BUILD_IMPLEMENT_REMINDER,
     BUILD_PHASE,
     NEUTRAL_RESUME,
@@ -499,6 +502,9 @@ class _Run:
         initial_items = copy.deepcopy(items)
         handoff_requested = False
         handoff_complete = False
+        handoff_active = False
+        post_handoff_reads = [2]
+        failed_validations = 0
         turns, text_only, wrapup_sent = 0, 0, False
         exploration_calls = 0
         implementation_started = False
@@ -562,9 +568,16 @@ class _Run:
                     )
                     break
                 try:
-                    response, reservation = self.call_model(
-                        items, tools=[] if handoff_requested and not handoff_complete else None
-                    )
+                    active_tools = None
+                    if handoff_requested and not handoff_complete:
+                        active_tools = []  # text-only Explore handoff
+                    elif handoff_active and not implementation_started:
+                        # Narrow first-implementation discovery, never bypass the tool guard.
+                        allowed = {"apply_patch", "run", "run_visible_tests", "finish"}
+                        if post_handoff_reads[0] > 0:
+                            allowed.add("read_file")
+                        active_tools = [tool for tool in self.tools if tool["name"] in allowed]
+                    response, reservation = self.call_model(items, tools=active_tools)
                     turns += 1
                     self.turns_total += 1
                     self.ctx.turn = turns
@@ -608,11 +621,18 @@ class _Run:
                     )
                     items = copy.deepcopy(initial_items)
                     items.append(_text_item("user", handoff_text))
+                    handoff_active = True
                     text_only = 0
                     continue
                 items.extend(response.output_items)
                 calls = [i for i in response.output_items if i.get("type") == "function_call"]
                 if not calls:
+                    if (
+                        handoff_active
+                        and response.status == "incomplete"
+                        and response.incomplete_reason == "max_output_tokens"
+                    ):
+                        items.append(_text_item("user", BUILD_HANDOFF_RETRY))
                     text_only += 1
                     # Build agents sometimes answer with prose after exploring code.
                     # Give one extra, action-oriented chance before ending the phase.
@@ -637,10 +657,46 @@ class _Run:
                     )
                     if any(call.get("name") == "apply_patch" for call in calls):
                         implementation_started = True
-                end = self.process_calls(calls, items, phase)
+                results: list[tuple[ToolCall | None, ToolResult]] = []
+                end = self.process_calls(
+                    calls,
+                    items,
+                    phase,
+                    results=results,
+                    exploration_quota=(
+                        post_handoff_reads
+                        if handoff_active and not implementation_started
+                        else None
+                    ),
+                )
                 if end is not None:
                     ended_by = end
                     break
+                if handoff_active and phase == "build":
+                    patches = [
+                        call for call, outcome in results
+                        if call is not None
+                        and call.name == "apply_patch"
+                        and outcome.ok
+                        and "REVERTED:" not in outcome.output
+                    ]
+                    if patches:
+                        passed, detail = self.validate_build_patch(items, patches, index, turns)
+                        if not passed:
+                            failed_validations += 1
+                            if failed_validations > 2:
+                                self.claim_summary = (
+                                    "Automatic validation failed after three patch attempts: "
+                                    + detail[:300]
+                                )
+                                ended_by = "no_tool_call"
+                                break
+                            items.append(
+                                _text_item(
+                                    "user",
+                                    BUILD_HANDOFF_REPAIR + "\n\nFailure:\n" + detail[:2000],
+                                )
+                            )
         result = SessionResult(
             index=index,
             phase=phase,
@@ -655,7 +711,13 @@ class _Run:
         return result
 
     def process_calls(
-        self, calls: list[dict[str, Any]], items: list[dict[str, Any]], phase: Phase
+        self,
+        calls: list[dict[str, Any]],
+        items: list[dict[str, Any]],
+        phase: Phase,
+        *,
+        results: list[tuple[ToolCall | None, ToolResult]] | None = None,
+        exploration_quota: list[int] | None = None,
     ) -> str | None:
         end: str | None = None
         for item in calls:
@@ -674,9 +736,21 @@ class _Run:
                 result = ToolResult(call_id=call_id, ok=False, output=refusal)
             elif call is None:
                 result = ToolResult(call_id=call_id, ok=False, output=problem)
+            elif (
+                exploration_quota is not None
+                and call.name in {"read_file", "list_dir", "search"}
+                and (call.name != "read_file" or exploration_quota[0] <= 0)
+            ):
+                result = ToolResult(
+                    call_id=call_id,
+                    ok=False,
+                    output="Explore handoff read limit reached; apply_patch or finish not_done.",
+                )
             elif call.name == "finish":
                 result, end = self.handle_finish(call, phase)
             else:
+                if exploration_quota is not None and call.name == "read_file":
+                    exploration_quota[0] -= 1
                 with self.tracer.child(f"tool:{call.name}", "tool", target=_target(call)):
                     result = self.toolbox.execute(call)
                 check = partial(self.harness.after_tool, self.ctx, call, result)
@@ -699,7 +773,44 @@ class _Run:
             items.append(
                 {"type": "function_call_output", "call_id": call_id, "output": result.output}
             )
+            if results is not None:
+                results.append((call, result))
         return end
+
+    def validate_build_patch(
+        self,
+        items: list[dict[str, Any]],
+        patches: list[ToolCall],
+        index: int,
+        turn: int,
+    ) -> tuple[bool, str]:
+        """Run guarded syntax and visible-test checks; replay their paired tool results."""
+        paths: set[str] = set()
+        for patch in patches:
+            paths.update(patch_paths(str(patch.arguments.get("patch", "")))[0])
+        python_files = sorted(path for path in paths if path.endswith(".py"))
+        checks: list[tuple[str, dict[str, Any]]] = []
+        if python_files:
+            command = "python -m py_compile " + " ".join(
+                shlex.quote(path) for path in python_files
+            )
+            checks.append(("run", {"command": command}))
+        checks.append(("run_visible_tests", {}))
+        for number, (name, arguments) in enumerate(checks):
+            call_id = f"auto_validate_{index}_{turn}_{number}"
+            item = {
+                "type": "function_call",
+                "call_id": call_id,
+                "name": name,
+                "arguments": json.dumps(arguments),
+            }
+            items.append(item)
+            results: list[tuple[ToolCall | None, ToolResult]] = []
+            self.process_calls([item], items, "build", results=results)
+            outcome = results[0][1]
+            if not outcome.ok:
+                return False, f"{name}: {outcome.output}"
+        return True, "Python syntax and visible tests passed"
 
     def _ended_refusal(self, end: str | None) -> str | None:
         """The tool result for a call that comes after the run or session ended in the same

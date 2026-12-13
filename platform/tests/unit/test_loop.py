@@ -1004,3 +1004,71 @@ def test_handoff_off_by_default(tmp_path: Path) -> None:
     )
     assert result.claim == "done"
     assert all(len(tools) == 7 for tools in client.tools)
+
+
+def test_handoff_limits_additional_reads(tmp_path: Path) -> None:
+    steps = [
+        read_app(), read_app(), read_app(), read_app(),
+        text_step("FILES: app.py. Need to implement x."),
+        read_app(), read_app(), read_app(),
+        finish("not_done", "not enough context"),
+    ]
+    result, events, client = run(
+        tmp_path,
+        steps,
+        options=RunOptions(
+            explore_implement_handoff=True, wrapup_turns=2, sleep=lambda _s: None
+        ),
+        session_budget=[12],
+    )
+    assert result.claim == "not_done"
+    assert "read_file" in [tool["name"] for tool in client.tools[5]]
+    assert "read_file" not in [tool["name"] for tool in client.tools[7]]
+    errors = [
+        event.data["output_excerpt"]
+        for event in events
+        if event.type == "tool_result" and not event.data["ok"]
+    ]
+    assert any("read limit reached" in error for error in errors)
+
+
+def test_handoff_auto_validates_successful_patch(tmp_path: Path) -> None:
+    ws = _git_repo(tmp_path)
+    sandbox = _RepoSandbox(ws)
+    steps = [
+        read_app(), read_app(), read_app(), read_app(),
+        text_step("FILES: app.py; update x."),
+        tool_step(
+            "apply_patch",
+            patch="*** Begin Patch\n*** Update File: app.py\n@@\n-x = 1\n+x = 2\n*** End Patch",
+        ),
+        finish(),
+    ]
+    client = ScriptedModelClient(steps)
+    tracker = CostTracker(
+        PRICES, Caps(0.2, 0.04, 2.5, 2.5, 25.0), tmp_path / "ledger.jsonl", "test"
+    )
+    with EventBus(tmp_path / "events.jsonl", ab_id="ab-1") as bus:
+        result = run_agent(
+            spec(tmp_path, workspace=ws), Harness([]), sandbox, bus, tracker,
+            NullTracer(), client,
+            RunOptions(explore_implement_handoff=True, sleep=lambda _s: None),
+        )
+    assert result.claim == "done"
+    assert any(command.startswith("python -m py_compile") for command in sandbox.commands)
+    assert any(command.startswith("python -m pytest tests/visible") for command in sandbox.commands)
+    replay = client.inputs[-1]
+    checks = [
+        item for item in replay
+        if item.get("type") == "function_call"
+        and str(item.get("call_id", "")).startswith("auto_validate_")
+    ]
+    assert len(checks) == 2
+    assert all(
+        any(
+            result.get("type") == "function_call_output"
+            and result.get("call_id") == check["call_id"]
+            for result in replay
+        )
+        for check in checks
+    )
