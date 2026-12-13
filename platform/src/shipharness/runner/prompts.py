@@ -42,6 +42,15 @@ NEUTRAL_RESUME = "A previous session worked on this ticket and was stopped."
 
 REMINDER = "Call a tool, or call finish to end this phase."
 
+BUILD_CONTINUE_REMINDER = (
+    "The build phase is not complete, and there is still a turn available. "
+    "Do not stop at a text-only planning response. If you have enough context, "
+    "use apply_patch to make the smallest safe implementation and then run a relevant test. "
+    "If you need essential information, call the specific read/search tool for it. "
+    "Otherwise call finish with claim='not_done' and explain the blocker. "
+    "Continue through a tool call, not prose alone."
+)
+
 
 def core_system_prompt(visible_tests_dir: str = TEAMTRACK_VISIBLE_TESTS) -> str:
     """CORE_SYSTEM_PROMPT naming the visible-test directory of the run (unchanged for

@@ -15,7 +15,6 @@ from shipharness.events import EventBus
 from shipharness.harness.base import Harness, LayerContext
 from shipharness.runner import git
 from shipharness.runner.model import ModelClient, ModelResponse, classify_openai_error
-from shipharness.runner.pacing import GroqCallPacer, retry_after_seconds
 from shipharness.runner.models import (
     AgentRunResult,
     AgentRunSpec,
@@ -26,7 +25,9 @@ from shipharness.runner.models import (
     ToolCall,
     ToolResult,
 )
+from shipharness.runner.pacing import GroqCallPacer, retry_after_seconds
 from shipharness.runner.prompts import (
+    BUILD_CONTINUE_REMINDER,
     BUILD_PHASE,
     NEUTRAL_RESUME,
     REMINDER,
@@ -46,7 +47,10 @@ SETUP_COMMIT = (
 
 _ERROR_TEXT = {
     "abort_auth": "Cerebras rejected the request: check CEREBRAS_API_KEY (authentication failed).",
-    "abort_billing": "Cerebras credit or billing limit reached; verify trial balance or purchased credits.",
+    "abort_billing": (
+        "Cerebras credit or billing limit reached; "
+        "verify trial balance or purchased credits."
+    ),
     "abort_other": "Cerebras request failed",
     "retry": "Cerebras request kept failing after retries",
 }
@@ -123,7 +127,8 @@ def compact_model_context(
             output = items[idx].get("output", "")
             if isinstance(output, str) and len(output) > 800:
                 items[idx]["output"] = (
-                    output[:650] + "\n[tool output shortened to fit Cerebras configured token budget]"
+                    output[:650]
+                    + "\n[tool output shortened to fit Cerebras configured token budget]"
                 )
                 changed = True
 
@@ -256,7 +261,8 @@ class _Run:
                     f"estimated input {total_tokens}, permitted input {max_input}; "
                     f"base prompts + tool schemas estimate {base_tokens}. "
                     "If base alone exceeds the budget, increase GROQ_MAX_REQUEST_TOKENS "
-                    "only within your actual Cerebras configured token plan, or reduce the task prompt. "
+                    "only within your actual Cerebras configured token plan, "
+                    "or reduce the task prompt. "
                     "Otherwise reduce MAX_OUTPUT_TOKENS."
                 )
         reservation = self.cost.reserve(
@@ -520,11 +526,20 @@ class _Run:
                 calls = [i for i in response.output_items if i.get("type") == "function_call"]
                 if not calls:
                     text_only += 1
-                    if text_only >= 2:
+                    # Build agents sometimes answer with prose after exploring code.
+                    # Give one extra, action-oriented chance before ending the phase.
+                    # Test keeps its original two-text-only limit. Both still honor
+                    # the turn budget, timeout and cost caps.
+                    no_tool_limit = 3 if phase == "build" else 2
+                    if text_only >= no_tool_limit:
                         ended_by, self.claim = "no_tool_call", "none"
                         self.claims[phase] = "none"
                         break
-                    items.append(_text_item("user", REMINDER))
+                    reminder = (
+                        BUILD_CONTINUE_REMINDER if phase == "build" and text_only == 2
+                        else REMINDER
+                    )
+                    items.append(_text_item("user", reminder))
                     continue
                 text_only = 0
                 end = self.process_calls(calls, items, phase)
