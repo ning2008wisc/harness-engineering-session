@@ -16,6 +16,7 @@ EventType = Literal[
     "turn",
     "context_compacted",
     "build_implementation_reminder",
+    "build_patch_validation",
     "tool_call",
     "tool_result",
     "harness_decision",
@@ -102,6 +103,14 @@ class BuildImplementationReminder(_Data):
     session_index: int
     turn: int
     exploration_calls: int
+
+
+class BuildPatchValidation(_Data):
+    session_index: int
+    turn: int
+    passed: bool
+    detail: str
+    patch_files: list[str]
 
 
 class ToolCallData(_Data):
@@ -262,6 +271,7 @@ EVENT_DATA_MODELS: dict[str, type[_Data]] = {
     "turn": Turn,
     "context_compacted": ContextCompacted,
     "build_implementation_reminder": BuildImplementationReminder,
+    "build_patch_validation": BuildPatchValidation,
     "tool_call": ToolCallData,
     "tool_result": ToolResultData,
     "harness_decision": HarnessDecisionData,

@@ -1154,7 +1154,7 @@ def test_handoff_blocks_shell_reads_before_first_patch(tmp_path: Path) -> None:
     assert any("shell commands and tests are unavailable" in text for text in refusals)
 
 
-def test_handoff_allows_run_after_successful_patch(tmp_path: Path) -> None:
+def test_handoff_blocks_shell_even_after_successful_patch(tmp_path: Path) -> None:
     ws = _git_repo(tmp_path)
     sandbox = _RepoSandbox(ws)
     client = ScriptedModelClient([
@@ -1164,13 +1164,14 @@ def test_handoff_allows_run_after_successful_patch(tmp_path: Path) -> None:
             "apply_patch",
             patch="*** Begin Patch\n*** Update File: app.py\n@@\n-x = 1\n+x = 2\n*** End Patch",
         ),
-        tool_step("run", command="python -m py_compile app.py"),
-        finish("not_done", "all checks completed"),
+        tool_step("run", command="cat app.py"),
+        finish("not_done", "test only"),
     ])
     tracker = CostTracker(
         PRICES, Caps(0.2, 0.04, 2.5, 2.5, 25.0), tmp_path / "ledger.jsonl", "test"
     )
-    with EventBus(tmp_path / "events.jsonl", ab_id="ab-1") as bus:
+    log = tmp_path / "events.jsonl"
+    with EventBus(log, ab_id="ab-1") as bus:
         result = run_agent(
             spec(tmp_path, workspace=ws), Harness([]), sandbox, bus, tracker,
             NullTracer(), client,
@@ -1178,5 +1179,15 @@ def test_handoff_allows_run_after_successful_patch(tmp_path: Path) -> None:
         )
     assert result.claim == "not_done"
     assert "run" not in [tool["name"] for tool in client.tools[5]]
-    assert "run" in [tool["name"] for tool in client.tools[6]]
-    assert any(command == "python -m py_compile app.py" for command in sandbox.commands)
+    assert "run" not in [tool["name"] for tool in client.tools[6]]
+    assert "cat app.py" not in sandbox.commands
+    events = list(read_events(log))
+    refusals = [
+        event.data["output_excerpt"]
+        for event in events
+        if event.type == "tool_result" and not event.data["ok"]
+    ]
+    assert any("No shell commands in the Implement handoff" in output for output in refusals)
+    validations = [event for event in events if event.type == "build_patch_validation"]
+    assert len(validations) == 1
+    assert validations[0].data["passed"] is True

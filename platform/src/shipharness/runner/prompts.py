@@ -71,8 +71,9 @@ BUILD_HANDOFF_IMPLEMENT = (
     "to implement a minimal tenant-safe vertical slice with apply_patch. Do not repeat broad "
     "discovery. If a critical fact is missing, read only that specific file (two reads maximum). "
     "For existing files use *** Update File:, not *** Add File:. Never use both for one path. "
-    "The shell tool 'run' and visible tests are unavailable before your first "
-    "successful apply_patch, including cat/sed/tail substitutes for read_file. "
+    "The shell tool 'run' is unavailable throughout Implement and Repair; "
+    "do not use cat/sed/tail substitutes for read_file. "
+    "Syntax and visible tests run automatically after each successful patch. "
     "After applying code, run visible tests and repair failures. "
     "Claim done only after implementation and verification."
 )
